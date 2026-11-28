@@ -1,14 +1,17 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { Installation } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
+import { createFloorPlanTexture, createSolarPanelTexture } from './houseTextures'
 
 interface Props {
   installation: Installation
 }
 
-const WALL_COLORS = ['#f2ede4', '#e9e2d4', '#dfe7ec', '#f0e6dd', '#e6e9e2']
+const ORANGE = '#ff8c00'
+const ORANGE_DARK = '#dd7700'
 
 const parsePitch = (roofType: string) => {
   const match = roofType.match(/(\d+(?:\.\d+)?)\s*\/\s*12/)
@@ -16,15 +19,6 @@ const parsePitch = (roofType: string) => {
 }
 
 const isFlatRoof = (roofType: string) => /flat|membrane|tpo/i.test(roofType)
-
-const getRoofColor = (roofType: string) => {
-  const t = roofType.toLowerCase()
-  if (t.includes('slate')) return '#39404a'
-  if (t.includes('metal')) return '#3d4b5c'
-  if (t.includes('tile')) return '#b0642b'
-  if (isFlatRoof(t)) return '#9aa4ad'
-  return '#4b4f57'
-}
 
 const getAzimuth = (orientation: string) => {
   const match = orientation.match(/(\d+(?:\.\d+)?)\s*°/)
@@ -35,9 +29,11 @@ const getAzimuth = (orientation: string) => {
 }
 
 /**
- * Interactive 3D view of a single installation's home, generated from that
- * project's own data: footprint follows the panel count, the roof pitch and
- * colour follow the roof type, and the array is rotated to the roof orientation.
+ * Architectural 3D view of an installation's home: white rendered walls, an
+ * orange roof with a dark solar array, chimney and balcony, drawn over an
+ * orange-line site plan. Geometry still follows the project's own data — the
+ * footprint tracks panel count, the pitch follows the roof type and the array
+ * is rotated to the real compass orientation.
  */
 const HouseViewer3D = ({ installation }: Props) => {
   const mountRef = useRef<HTMLDivElement>(null)
@@ -50,19 +46,16 @@ const HouseViewer3D = ({ installation }: Props) => {
     const panelCount = Math.min(installation.panelCount, 36)
     const width = 4 + panelCount / 12
     const depth = width * 0.72
-    const wallHeight = 2.6
+    const wallHeight = 2.8
     const flatRoof = isFlatRoof(installation.roofType)
-    const pitch = flatRoof ? 0 : parsePitch(installation.roofType)
-    const roofHeight = flatRoof ? 0 : (width / 2) * pitch
-    const overhang = 0.28
-    const roofThickness = 0.12
+    const pitch = flatRoof ? 0 : THREE.MathUtils.clamp(parsePitch(installation.roofType), 0.25, 0.75)
+    const overhang = 0.34
+    const roofThickness = 0.16
     const halfSpan = width / 2 + overhang
-    const rise = flatRoof ? 0 : roofHeight + overhang * pitch
-    const slopeLength = flatRoof ? 0 : Math.hypot(halfSpan, rise)
-    const slopeAngle = flatRoof ? 0 : Math.atan2(rise, halfSpan)
-    const slopeDir = new THREE.Vector2(-halfSpan / (slopeLength || 1), rise / (slopeLength || 1))
-    const slopeNormal = new THREE.Vector2(slopeDir.y, -slopeDir.x)
-    const groundRadius = Math.max(width, depth) * 1.9
+    const roofRise = flatRoof ? 0 : halfSpan * pitch
+    const slopeLength = flatRoof ? 0 : Math.hypot(halfSpan, roofRise)
+    const slopeAngle = flatRoof ? 0 : Math.atan2(roofRise, halfSpan)
+    const atticRise = flatRoof ? 0 : (width / 2) * pitch
     const maxSpan = Math.max(width, depth)
     const azimuth = getAzimuth(installation.orientation)
 
@@ -73,163 +66,355 @@ const HouseViewer3D = ({ installation }: Props) => {
 
     const scene = new THREE.Scene()
 
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500)
-    const viewDist = maxSpan * 2.1
-    camera.position.set(
-      (facing.x * 0.8 + frontDir.x * 0.75) * viewDist,
-      maxSpan * 0.95,
-      (facing.z * 0.8 + frontDir.z * 0.75) * viewDist,
-    )
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 500)
+    const viewDir = new THREE.Vector3(
+      facing.x * 0.95 + frontDir.x * 0.85,
+      0.9,
+      facing.z * 0.95 + frontDir.z * 0.85,
+    ).normalize()
+    camera.position.copy(viewDir.multiplyScalar(maxSpan * 2.35))
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 0.95
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.domElement.style.display = 'block'
     mount.appendChild(renderer.domElement)
 
-    // --- materials ---
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: WALL_COLORS[installation.id % WALL_COLORS.length],
-      roughness: 0.95,
+    // soft studio reflections for glass, metal and panel surfaces
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04)
+    scene.environment = envRT.texture
+    pmrem.dispose()
+
+    // --- textures & materials ---
+    const panelTexture = createSolarPanelTexture()
+    const { texture: planTexture, spanMeters: planSpan } = createFloorPlanTexture(width, depth)
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#f7f5f1', roughness: 0.82, metalness: 0.02 })
+    const roofMat = new THREE.MeshStandardMaterial({ color: ORANGE, roughness: 0.5, metalness: 0.08 })
+    const roofEdgeMat = new THREE.MeshStandardMaterial({ color: ORANGE_DARK, roughness: 0.55, metalness: 0.08 })
+    const panelFrameMat = new THREE.MeshStandardMaterial({ color: '#343a41', roughness: 0.4, metalness: 0.72 })
+    const panelMat = new THREE.MeshStandardMaterial({
+      map: panelTexture,
+      roughness: 0.18,
+      metalness: 0.55,
+      envMapIntensity: 1.15,
     })
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: getRoofColor(installation.roofType),
-      roughness: 0.85,
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: '#1e2c35',
+      roughness: 0.07,
+      metalness: 0.9,
+      envMapIntensity: 1.35,
     })
-    const frameMat = new THREE.MeshStandardMaterial({ color: '#aeb4bc', roughness: 0.6, metalness: 0.35 })
-    const panelMat = new THREE.MeshStandardMaterial({ color: '#121a2c', roughness: 0.28, metalness: 0.55 })
-    const doorMat = new THREE.MeshStandardMaterial({ color: '#6b4a35', roughness: 0.8 })
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#9fc6e0', roughness: 0.15, metalness: 0.4 })
-    const groundMat = new THREE.MeshStandardMaterial({ color: '#cfe0c6', roughness: 1 })
-    const bushMat = new THREE.MeshStandardMaterial({ color: '#6f9e63', roughness: 1 })
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#d3d6d9', roughness: 0.45, metalness: 0.35 })
+    const metalMat = new THREE.MeshStandardMaterial({ color: '#c2c7cc', roughness: 0.2, metalness: 0.95, envMapIntensity: 1.2 })
+    const railGlassMat = new THREE.MeshStandardMaterial({
+      color: '#dbe8ef',
+      roughness: 0.04,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.22,
+      envMapIntensity: 1.5,
+    })
+    const doorMat = new THREE.MeshStandardMaterial({ color: '#2b3037', roughness: 0.42, metalness: 0.4 })
+    const recessMat = new THREE.MeshStandardMaterial({ color: '#191c20', roughness: 0.9 })
+    const groundMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.96, metalness: 0 })
+    const planMat = new THREE.MeshBasicMaterial({ map: planTexture, transparent: true, opacity: 1, depthWrite: false })
 
     const house = new THREE.Group()
+    const add = (mesh: THREE.Mesh, parent: THREE.Object3D = house) => {
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      parent.add(mesh)
+      return mesh
+    }
 
-    // ground
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(groundRadius, 48), groundMat)
+    // --- site plan & ground ---
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(maxSpan * 16, maxSpan * 16), groundMat)
     ground.rotation.x = -Math.PI / 2
+    ground.receiveShadow = true
     house.add(ground)
 
-    // walls
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(width, wallHeight, depth), wallMat)
-    walls.position.y = wallHeight / 2
-    house.add(walls)
+    const plan = new THREE.Mesh(new THREE.PlaneGeometry(planSpan, planSpan), planMat)
+    plan.rotation.x = -Math.PI / 2
+    plan.position.y = 0.004
+    house.add(plan)
 
-    // roof
+    // --- walls ---
+    const walls = add(new THREE.Mesh(new THREE.BoxGeometry(width, wallHeight, depth), wallMat))
+    walls.position.y = wallHeight / 2
+
+    // --- roof ---
+    let mainSlope: THREE.Group | null = null
     if (flatRoof) {
-      const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(width + overhang * 2, 0.25, depth + overhang * 2),
-        roofMat,
+      const slab = add(
+        new THREE.Mesh(new THREE.BoxGeometry(width + overhang * 2, 0.3, depth + overhang * 2), roofMat),
       )
-      slab.position.y = wallHeight + 0.125
-      house.add(slab)
+      slab.position.y = wallHeight + 0.15
+      const lip = add(
+        new THREE.Mesh(new THREE.BoxGeometry(width + overhang * 2, 0.08, depth + overhang * 2), roofEdgeMat),
+      )
+      lip.position.y = wallHeight + 0.32
+      lip.scale.set(1.01, 1, 1.01)
     } else {
       const triangle = new THREE.Shape()
       triangle.moveTo(-width / 2, 0)
       triangle.lineTo(width / 2, 0)
-      triangle.lineTo(0, roofHeight)
+      triangle.lineTo(0, atticRise)
       triangle.closePath()
       const atticGeo = new THREE.ExtrudeGeometry(triangle, { depth, bevelEnabled: false })
       atticGeo.translate(0, wallHeight, -depth / 2)
-      house.add(new THREE.Mesh(atticGeo, wallMat))
+      add(new THREE.Mesh(atticGeo, wallMat))
 
-      const slabGeo = new THREE.BoxGeometry(slopeLength, roofThickness, depth + overhang * 2)
       for (const side of [1, -1]) {
-        const slab = new THREE.Mesh(slabGeo, roofMat)
-        slab.position.set((side * halfSpan) / 2, wallHeight + (roofHeight - overhang * pitch) / 2, 0)
-        slab.rotation.z = -side * slopeAngle
-        house.add(slab)
+        const slope = new THREE.Group()
+        slope.position.set((side * halfSpan) / 2, wallHeight + roofRise / 2, 0)
+        slope.rotation.z = -side * slopeAngle
+        const slab = add(
+          new THREE.Mesh(new THREE.BoxGeometry(slopeLength + 0.05, roofThickness, depth + overhang * 2), roofMat),
+          slope,
+        )
+        slab.position.y = 0
+        house.add(slope)
+        if (side === 1) mainSlope = slope
       }
+
+      const ridge = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, depth + overhang * 2 + 0.02), roofEdgeMat))
+      ridge.position.set(0, wallHeight + roofRise + 0.02, 0)
     }
 
-    // --- solar panels ---
-    const panelLen = 0.62 // along the slope
-    const panelWide = 0.5 // along the ridge
-    const gap = 0.07
-    const panelGeo = new THREE.BoxGeometry(panelLen, 0.05, panelWide)
-    const cellGeo = new THREE.BoxGeometry(panelLen * 0.82, 0.035, panelWide * 0.82)
+    // --- lower wing with the entry ---
+    const wingW = width * 0.5
+    const wingD = depth * 0.52
+    const wingH = wallHeight * 0.78
+    const wingX = width * 0.21
+    const wingBack = depth / 2 - 0.1
+    const wingFront = depth / 2 + wingD
+    const wingLen = wingFront - wingBack
+    const wingRise = flatRoof ? 0 : wingD * 0.28
+    const wingRoofLen = wingLen + overhang
+    const wingRoofZ = wingBack + wingRoofLen / 2 - 0.05
+    const wingAngle = flatRoof ? 0 : Math.atan2(wingRise, wingRoofLen)
 
-    let placed = 0
-    const addPanel = (x: number, y: number, z: number, rotZ: number) => {
-      const panel = new THREE.Mesh(panelGeo, frameMat)
-      panel.position.set(x, y, z)
-      panel.rotation.z = rotZ
-      const cell = new THREE.Mesh(cellGeo, panelMat)
-      cell.position.set(0, 0.035, 0)
-      panel.add(cell)
-      house.add(panel)
-      placed++
+    const wingWalls = add(new THREE.Mesh(new THREE.BoxGeometry(wingW, wingH, wingLen), wallMat))
+    wingWalls.position.set(wingX, wingH / 2, wingBack + wingLen / 2)
+
+    const wingRoof = new THREE.Group()
+    wingRoof.position.set(wingX, flatRoof ? wingH + roofThickness / 2 : wingH + wingRise / 2, wingRoofZ)
+    wingRoof.rotation.x = wingAngle
+    const wingSlopeLen = flatRoof ? wingRoofLen : Math.hypot(wingRoofLen, wingRise)
+    add(new THREE.Mesh(new THREE.BoxGeometry(wingW + overhang * 2, roofThickness, wingSlopeLen), roofMat), wingRoof)
+    const wingFascia = add(
+      new THREE.Mesh(new THREE.BoxGeometry(wingW + overhang * 2 + 0.02, 0.1, 0.08), roofEdgeMat),
+      wingRoof,
+    )
+    wingFascia.position.set(0, 0, wingSlopeLen / 2 - 0.04)
+    house.add(wingRoof)
+
+    // --- solar modules ---
+    const addPanel = (parent: THREE.Object3D, w: number, h: number, x: number, y: number, z: number) => {
+      const group = new THREE.Group()
+      group.position.set(x, y, z)
+      const frame = add(new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, h), panelFrameMat), group)
+      frame.castShadow = true
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.022, h * 0.94), panelMat)
+      glass.position.y = 0.028
+      group.add(glass)
+      parent.add(group)
     }
 
-    if (flatRoof) {
-      const topY = wallHeight + 0.27
-      const cols = Math.max(1, Math.floor((depth - 0.6) / (panelWide + gap)))
-      const rows = Math.max(1, Math.floor((width - 0.6) / (panelLen + gap)))
-      const startX = -((rows - 1) * (panelLen + gap)) / 2
-      const startZ = -((cols - 1) * (panelWide + gap)) / 2
-      for (let r = 0; r < rows && placed < panelCount; r++) {
-        for (let c = 0; c < cols && placed < panelCount; c++) {
-          addPanel(startX + r * (panelLen + gap), topY, startZ + c * (panelWide + gap), 0)
+    const wingPanelCount = Math.min(4, Math.max(0, Math.round(panelCount * 0.18)))
+    const mainPanelCount = panelCount - wingPanelCount
+
+    if (mainSlope) {
+      const gap = 0.06
+      const panelLen = 0.58 // up the slope
+      const availableZ = depth + overhang * 2 - 0.5
+      const rowsAvailable = THREE.MathUtils.clamp(Math.floor((slopeLength - 0.45) / (panelLen + gap)), 1, 6)
+      let rows = THREE.MathUtils.clamp(Math.round(Math.sqrt(mainPanelCount * 0.55)), 2, rowsAvailable)
+      let cols = Math.ceil(mainPanelCount / rows)
+      const maxCols = Math.max(1, Math.floor((availableZ + gap) / 0.56))
+      if (cols > maxCols) {
+        cols = maxCols
+        rows = Math.min(rowsAvailable, Math.ceil(mainPanelCount / cols))
+      }
+      const panelWidth = Math.min(0.92, (availableZ - gap * (cols - 1)) / cols)
+      const rowsLen = rows * panelLen + (rows - 1) * gap
+      const colsLen = cols * panelWidth + (cols - 1) * gap
+      const startX = -rowsLen / 2 + panelLen / 2
+      const startZ = -colsLen / 2 + panelWidth / 2
+
+      let placed = 0
+      for (let r = 0; r < rows && placed < mainPanelCount; r++) {
+        for (let c = 0; c < cols && placed < mainPanelCount; c++) {
+          addPanel(
+            mainSlope,
+            panelLen,
+            panelWidth,
+            startX + r * (panelLen + gap),
+            roofThickness / 2 + 0.035,
+            startZ + c * (panelWidth + gap),
+          )
+          placed++
         }
       }
     } else {
-      const cols = Math.max(1, Math.floor((depth + overhang * 2 - 0.4) / (panelWide + gap)))
-      const rowsAvailable = Math.max(1, Math.floor((slopeLength - 0.5) / (panelLen + gap)))
-      const rows = Math.min(rowsAvailable, Math.max(1, Math.ceil(panelCount / cols)))
-      const startZ = -((cols - 1) * (panelWide + gap)) / 2
-      const firstS = (slopeLength - ((rows - 1) * (panelLen + gap) + panelLen)) / 2 + panelLen / 2
-      const offset = roofThickness / 2 + 0.045
-      for (let r = 0; r < rows && placed < panelCount; r++) {
-        const s = firstS + r * (panelLen + gap)
-        const px = halfSpan + slopeDir.x * s + slopeNormal.x * offset
-        const py = wallHeight - overhang * pitch + slopeDir.y * s + slopeNormal.y * offset
-        for (let c = 0; c < cols && placed < panelCount; c++) {
-          addPanel(px, py, startZ + c * (panelWide + gap), -slopeAngle)
+      // ballasted array lying flat on the membrane roof
+      const gap = 0.06
+      const panelLen = 0.62
+      const panelWidth = 0.7
+      const cols = Math.max(1, Math.floor((depth + overhang * 2 - 0.6) / (panelWidth + gap)))
+      const rows = Math.max(1, Math.ceil(mainPanelCount / cols))
+      const rowsLen = rows * panelLen + (rows - 1) * gap
+      const colsLen = cols * panelWidth + (cols - 1) * gap
+      const startX = -rowsLen / 2 + panelLen / 2
+      const startZ = -colsLen / 2 + panelWidth / 2
+      let placed = 0
+      for (let r = 0; r < rows && placed < mainPanelCount; r++) {
+        for (let c = 0; c < cols && placed < mainPanelCount; c++) {
+          addPanel(
+            house,
+            panelLen,
+            panelWidth,
+            startX + r * (panelLen + gap),
+            wallHeight + 0.34,
+            startZ + c * (panelWidth + gap),
+          )
+          placed++
         }
       }
     }
 
-    // --- front door, windows, chimney, shrubs ---
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.9, 0.1), doorMat)
-    door.position.set(0, 0.95, depth / 2 + 0.02)
-    house.add(door)
-
-    const windowGeo = new THREE.BoxGeometry(0.85, 0.85, 0.1)
-    for (const side of [1, -1]) {
-      const win = new THREE.Mesh(windowGeo, glassMat)
-      win.position.set(side * (width / 4 + 0.2), 1.75, depth / 2 + 0.02)
-      house.add(win)
+    if (wingPanelCount > 0) {
+      const gap = 0.07
+      const panelW = 0.6
+      const panelLen = 0.5
+      const total = wingPanelCount * panelW + (wingPanelCount - 1) * gap
+      const startX = -total / 2 + panelW / 2
+      for (let i = 0; i < wingPanelCount; i++) {
+        addPanel(
+          wingRoof,
+          panelW,
+          panelLen,
+          startX + i * (panelW + gap),
+          roofThickness / 2 + 0.035,
+          -0.08,
+        )
+      }
     }
 
+    // --- chimney (pitched roofs only, clear of the array) ---
     if (!flatRoof) {
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.3, 0.5), wallMat)
-      chimney.position.set(-width * 0.28, wallHeight + roofHeight * 0.55, 0)
-      house.add(chimney)
+      const chimneyTop = wallHeight + roofRise + 0.6
+      const chimney = add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.55, 0.52), wallMat))
+      chimney.position.set(-width * 0.08, chimneyTop - 0.775, 0)
+      const chimneyCap = add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.07, 0.6), roofEdgeMat))
+      chimneyCap.position.set(chimney.position.x, chimneyTop + 0.035, 0)
     }
 
-    const bushGeo = new THREE.SphereGeometry(0.35, 14, 12)
-    const bushPositions: [number, number][] = [
-      [width * 0.42, depth / 2 + 0.5],
-      [-width * 0.42, depth / 2 + 0.5],
-      [width * 0.5, -depth * 0.35],
+    // --- windows ---
+    const addWindow = (x: number, y: number, z: number, w: number, h: number, rotY = 0) => {
+      const group = new THREE.Group()
+      group.position.set(x, y, z)
+      group.rotation.y = rotY
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.07), frameMat)
+      frame.position.z = 0.005
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.09), glassMat)
+      glass.position.z = 0.03
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.045, h, 0.1), frameMat)
+      mullion.position.z = 0.032
+      group.add(frame, glass, mullion)
+      house.add(group)
+    }
+
+    addWindow(width / 2 + 0.03, 1.72, -depth * 0.22, 0.9, 1.15, Math.PI / 2)
+    addWindow(width / 2 + 0.03, 1.72, depth * 0.16, 0.9, 1.15, Math.PI / 2)
+
+    // --- balcony on the front-left, with a sliding door behind it ---
+    const balconyW = width * 0.36
+    const balconyD = 0.95
+    const balconyX = -width * 0.26
+    const balconyY = 1.35
+    const balconyFrontZ = depth / 2 + balconyD
+    const railH = 0.95
+
+    const balconyFloor = add(new THREE.Mesh(new THREE.BoxGeometry(balconyW, 0.1, balconyD), wallMat))
+    balconyFloor.position.set(balconyX, balconyY, depth / 2 + balconyD / 2)
+
+    const slidingDoor = new THREE.Mesh(new THREE.BoxGeometry(balconyW * 0.72, 1.45, 0.08), glassMat)
+    slidingDoor.position.set(balconyX, balconyY + 0.82, depth / 2 + 0.04)
+    house.add(slidingDoor)
+    const slidingFrame = new THREE.Mesh(new THREE.BoxGeometry(balconyW * 0.72 + 0.1, 1.55, 0.06), frameMat)
+    slidingFrame.position.set(balconyX, balconyY + 0.82, depth / 2 + 0.015)
+    house.add(slidingFrame)
+
+    const postGeo = new THREE.BoxGeometry(0.05, railH, 0.05)
+    const postPositions: [number, number][] = [
+      [balconyX - balconyW / 2, balconyFrontZ],
+      [balconyX, balconyFrontZ],
+      [balconyX + balconyW / 2, balconyFrontZ],
+      [balconyX - balconyW / 2, depth / 2 + 0.05],
+      [balconyX + balconyW / 2, depth / 2 + 0.05],
     ]
-    bushPositions.forEach(([bx, bz]) => {
-      const bush = new THREE.Mesh(bushGeo, bushMat)
-      bush.position.set(bx, 0.28, bz)
-      bush.scale.set(1, 0.8, 1)
-      house.add(bush)
+    postPositions.forEach(([px, pz]) => {
+      const post = add(new THREE.Mesh(postGeo, metalMat))
+      post.position.set(px, balconyY + railH / 2, pz)
     })
+
+    const frontRailGlass = new THREE.Mesh(new THREE.BoxGeometry(balconyW - 0.08, railH - 0.16, 0.025), railGlassMat)
+    frontRailGlass.position.set(balconyX, balconyY + railH / 2, balconyFrontZ)
+    house.add(frontRailGlass)
+    for (const side of [1, -1]) {
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.025, railH - 0.16, balconyD - 0.06), railGlassMat)
+      sideGlass.position.set(balconyX + (side * balconyW) / 2, balconyY + railH / 2, depth / 2 + balconyD / 2)
+      house.add(sideGlass)
+    }
+
+    const handrailFront = add(new THREE.Mesh(new THREE.BoxGeometry(balconyW, 0.05, 0.07), metalMat))
+    handrailFront.position.set(balconyX, balconyY + railH, balconyFrontZ)
+    for (const side of [1, -1]) {
+      const handrailSide = add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, balconyD), metalMat))
+      handrailSide.position.set(balconyX + (side * balconyW) / 2, balconyY + railH, depth / 2 + balconyD / 2)
+    }
+
+    // --- recessed entry at the base of the wing ---
+    const entryZ = wingFront + 0.02
+    const recess = new THREE.Mesh(new THREE.BoxGeometry(1.12, 2.1, 0.1), recessMat)
+    recess.position.set(wingX, 1.05, entryZ)
+    house.add(recess)
+    const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.98, 0.07), doorMat))
+    door.position.set(wingX, 0.99, entryZ + 0.03)
+    const canopy = add(new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.09, 0.55), roofMat))
+    canopy.position.set(wingX, 2.02, entryZ + 0.2)
 
     // rotate the home so the array faces its real compass orientation
     house.rotation.y = THREE.MathUtils.degToRad(90 - azimuth)
     scene.add(house)
 
     // --- lighting ---
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8d9c86, 1.5))
-    const sun = new THREE.DirectionalLight(0xfff3dd, 2.1)
-    sun.position.set(facing.x * 14, 18, facing.z * 14)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xc8ccd0, 0.55))
+    const sun = new THREE.DirectionalLight(0xfff4e2, 1.85)
+    sun.position.set(-maxSpan * 1.6, maxSpan * 2.4, maxSpan * 1.1)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    const shadowExtent = maxSpan * 1.5
+    sun.shadow.camera.left = -shadowExtent
+    sun.shadow.camera.right = shadowExtent
+    sun.shadow.camera.top = shadowExtent
+    sun.shadow.camera.bottom = -shadowExtent
+    sun.shadow.camera.near = 0.5
+    sun.shadow.camera.far = maxSpan * 8
+    sun.shadow.bias = -0.0004
+    sun.shadow.normalBias = 0.02
     scene.add(sun)
-    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.6)
-    fill.position.set(-facing.x * 12, 9, -facing.z * 12)
+    scene.add(sun.target)
+
+    const fill = new THREE.DirectionalLight(0xdfe9ff, 0.3)
+    fill.position.set(maxSpan * 1.8, maxSpan * 1.1, -maxSpan * 1.4)
     scene.add(fill)
 
     // --- controls ---
@@ -237,12 +422,14 @@ const HouseViewer3D = ({ installation }: Props) => {
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.enablePan = false
-    controls.minDistance = maxSpan * 1.6
-    controls.maxDistance = maxSpan * 5
-    controls.maxPolarAngle = Math.PI / 2.05
-    controls.target.set(0, wallHeight * 0.85, 0)
+    controls.minDistance = maxSpan * 1.75
+    controls.maxDistance = maxSpan * 5.5
+    controls.minPolarAngle = 0.25
+    controls.maxPolarAngle = Math.PI / 2.1
+    controls.target.set(0, wallHeight * 0.78, 0)
     controls.autoRotate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    controls.autoRotateSpeed = 0.7
+    controls.autoRotateSpeed = 0.55
+    controls.update()
 
     // --- sizing ---
     const resize = () => {
@@ -279,6 +466,9 @@ const HouseViewer3D = ({ installation }: Props) => {
           else material.dispose()
         }
       })
+      panelTexture.dispose()
+      planTexture.dispose()
+      envRT.dispose()
       renderer.dispose()
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement)
     }
@@ -291,7 +481,7 @@ const HouseViewer3D = ({ installation }: Props) => {
         style={{
           height: '380px',
           width: '100%',
-          background: 'linear-gradient(180deg, #eaf3fb 0%, #f6f9fc 55%, #eef3ea 100%)',
+          background: 'radial-gradient(120% 120% at 50% 12%, #fdfdfd 0%, #f2f2f2 55%, #e8e8e8 100%)',
         }}
       />
       <PowerMetricsOverlay installation={installation} />
