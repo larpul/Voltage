@@ -122,6 +122,25 @@ const RoofOutlineView = ({ installation, onClose }: Props) => {
             {/* panels */}
             {rowEls}
 
+            {/* array dimensions from the plan set */}
+            <text x={roofX + roofW / 2} y={arrayY - 6} textAnchor="middle" fontSize={9} fill="#0b5394" fontWeight={700}>
+              44'-7" (12 modules)
+            </text>
+            <text
+              x={roofX + 6}
+              y={roofY + roofH / 2}
+              transform={`rotate(-90 ${roofX + 6} ${roofY + roofH / 2})`}
+              textAnchor="middle"
+              fontSize={9}
+              fill="#0b5394"
+              fontWeight={700}
+            >
+              16'-11" (3 rows)
+            </text>
+            <text x={roofX} y={roofY + roofH + 24} fontSize={8} fill="#6c757d">
+              Module 67.8" × 44.6" (portrait) · Roof 2,636.48 ft² · 38° slope
+            </text>
+
             {/* compass */}
             <g transform={`translate(${W - 34}, 40)`}>
               <circle r={18} fill="#fff" stroke="#adb5bd" strokeWidth={1} />

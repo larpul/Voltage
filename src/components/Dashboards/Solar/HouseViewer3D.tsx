@@ -55,10 +55,14 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     // --- dimensions derived from this installation's system + style ---
     const cfg = getHomeStyleConfig(installation)
     const panelCount = Math.min(installation.panelCount, 36)
+    // When the plan set gives real house dimensions, scale the 3D model to match
+    // (1 scene unit ≈ 7 ft). Otherwise fall back to the style-driven footprint.
+    const FT_PER_UNIT = 7
+    const dims = installation.roofDims
     const base = 4 + panelCount / 12
-    const width = base * cfg.widthScale
-    const depth = base * 0.72 * cfg.depthScale
-    const wallHeight = cfg.wallHeight
+    const width = dims ? dims.spanFt / FT_PER_UNIT : base * cfg.widthScale
+    const depth = dims ? dims.lengthFt / FT_PER_UNIT : base * 0.72 * cfg.depthScale
+    const wallHeight = dims ? dims.eaveFt / FT_PER_UNIT : cfg.wallHeight
     const flatRoof = isFlatRoof(installation.roofType)
     const pitch = flatRoof
       ? 0
@@ -306,22 +310,37 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       panelByGroup.set(group, desc)
     }
 
-    const wingPanelCount = Math.min(4, Math.max(0, Math.round(panelCount * 0.18)))
+    // When the plan set specifies a column layout, place every panel on the main roof.
+    const wingPanelCount = installation.panelCols
+      ? 0
+      : Math.min(4, Math.max(0, Math.round(panelCount * 0.18)))
     const mainPanelCount = panelCount - wingPanelCount
 
     if (mainSlope) {
       const gap = 0.06
-      const panelLen = 0.58 // up the slope
+      // Plan-set arrays use real module proportions (67.8" up-slope × 44.6" across)
+      // laid out in the specified columns; otherwise auto-grid from the count.
+      const forcedCols = installation.panelCols
+      const panelLen = forcedCols ? 5.65 / FT_PER_UNIT : 0.58 // up the slope
       const availableZ = depth + overhang * 2 - 0.5
       const rowsAvailable = THREE.MathUtils.clamp(Math.floor((slopeLength - 0.45) / (panelLen + gap)), 1, 6)
-      let rows = THREE.MathUtils.clamp(Math.round(Math.sqrt(mainPanelCount * 0.55)), 2, rowsAvailable)
-      let cols = Math.ceil(mainPanelCount / rows)
-      const maxCols = Math.max(1, Math.floor((availableZ + gap) / 0.56))
-      if (cols > maxCols) {
-        cols = maxCols
+      let rows: number
+      let cols: number
+      let panelWidth: number
+      if (forcedCols) {
+        cols = forcedCols
         rows = Math.min(rowsAvailable, Math.ceil(mainPanelCount / cols))
+        panelWidth = 3.72 / FT_PER_UNIT
+      } else {
+        rows = THREE.MathUtils.clamp(Math.round(Math.sqrt(mainPanelCount * 0.55)), 2, rowsAvailable)
+        cols = Math.ceil(mainPanelCount / rows)
+        const maxCols = Math.max(1, Math.floor((availableZ + gap) / 0.56))
+        if (cols > maxCols) {
+          cols = maxCols
+          rows = Math.min(rowsAvailable, Math.ceil(mainPanelCount / cols))
+        }
+        panelWidth = Math.min(0.92, (availableZ - gap * (cols - 1)) / cols)
       }
-      const panelWidth = Math.min(0.92, (availableZ - gap * (cols - 1)) / cols)
       const rowsLen = rows * panelLen + (rows - 1) * gap
       const colsLen = cols * panelWidth + (cols - 1) * gap
       const startX = -rowsLen / 2 + panelLen / 2

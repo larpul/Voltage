@@ -46,6 +46,10 @@ export interface Installation {
   techSpecs: TechSpec[]
   /** Roof slope in degrees, from the plan set (overrides the style's default pitch in 3D). */
   roofSlopeDeg?: number
+  /** Columns of panels across the ridge, from the plan set (forces the 3D array layout). */
+  panelCols?: number
+  /** Real house dimensions in feet, from the plan set (sizes the 3D house to match the drawings). */
+  roofDims?: { lengthFt: number; spanFt: number; eaveFt: number }
   /** Extra PV plan-set details (roof area, loads, electrical) shown on the detail page. */
   designSet?: TechSpec[]
 }
@@ -407,6 +411,8 @@ export const installations: Installation[] = [
     warrantyYears: 25,
     installDate: 'TBD',
     roofSlopeDeg: 38,
+    panelCols: 12,
+    roofDims: { lengthFt: 50, spanFt: 41.5, eaveFt: 18 },
     customerNotes:
       'Pitched roof-mounted grid-tied system per Midwest American Power plan set PV-01 to PV-07 (drawn 11/14/2026). Butler County AHJ, Duke Energy utility, APN A0300135000073. Supply-side interconnection at the existing 200A main panel with a new Enphase IQ Combiner 5 and a 60A fused AC disconnect. No storage batteries. Annual output is an estimate for an east-facing array.',
     history: [
