@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Installation } from './installationData'
 import { getHomeStyleConfig } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
+import RoofOutlineView from './RoofOutlineView'
 import { createFloorPlanTexture, createSolarPanelTexture } from './houseTextures'
 
 interface Props {
@@ -33,6 +34,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const mountRef = useRef<HTMLDivElement>(null)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [outline, setOutline] = useState(false)
   const [addedCount, setAddedCount] = useState(0)
   const [removedCount, setRemovedCount] = useState(0)
   const addModeRef = useRef(false)
@@ -767,6 +769,16 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
           <i className={`fi ${removing ? 'fi-rr-cross' : 'fi-rr-minus'}`} />
           {removing ? 'Cancel' : 'Remove'}
         </button>
+        {installation.designSet && (
+          <button
+            type="button"
+            onClick={() => setOutline(true)}
+            className="btn btn-sm d-inline-flex align-items-center gap-1 btn-outline-info"
+          >
+            <i className="fi fi-rr-grid" />
+            Roof Outline
+          </button>
+        )}
       </div>
       {addedCount > 0 && (
         <span
@@ -784,6 +796,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
           {removedCount} removed
         </span>
       )}
+      {outline && <RoofOutlineView installation={installation} onClose={() => setOutline(false)} />}
       <div className="position-absolute bottom-0 start-0 m-3 px-2 py-1 rounded-pill bg-dark bg-opacity-75 text-white fs-12">
         {adding
           ? 'Click a roof to place a panel'
