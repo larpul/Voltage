@@ -38,7 +38,8 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [addedCount, setAddedCount] = useState(0)
   const [removedCount, setRemovedCount] = useState(0)
   const [tab, setTab] = useState<'Site' | 'System'>('Site')
-  const [smartRoof, setSmartRoof] = useState(true)
+  const [aiState, setAiState] = useState<'idle' | 'processing' | 'done'>('idle')
+  const viewerApiRef = useRef<{ autoFill: () => void; clearAdded: () => void } | null>(null)
   const addModeRef = useRef(false)
   const removeModeRef = useRef(false)
   const addedRef = useRef(0)
@@ -473,6 +474,54 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       placedGroups.forEach((g, idx) => registerPanel(g, wingTarget, `${idx},0`, false))
     }
 
+    // --- imperative API exposed to the React layer (AI SmartRoof) ---
+    const autoFill = () => {
+      let placed = 0
+      for (const target of roofTargets) {
+        if (placed >= 60) break
+        const maxI = Math.floor((target.halfX - target.panelW / 2) / target.cellW)
+        const maxJ = Math.floor((target.halfZ - target.panelH / 2) / target.cellD)
+        for (let i = -maxI; i <= maxI && placed < 60; i++) {
+          for (let j = -maxJ; j <= maxJ && placed < 60; j++) {
+            const key = `${i},${j}`
+            if (target.occupied.has(key)) continue
+            const cx = target.originX + i * target.cellW
+            const cz = target.originZ + j * target.cellD
+            if (Math.abs(cx) + target.panelW / 2 > target.halfX) continue
+            if (Math.abs(cz) + target.panelH / 2 > target.halfZ) continue
+            target.occupied.add(key)
+            const g = addPanel(target.parent, target.panelW, target.panelH, cx, target.placeY, cz)
+            registerPanel(g, target, key, true)
+            placed++
+          }
+        }
+      }
+      if (placed) {
+        addedRef.current += placed
+        setAddedCount(addedRef.current)
+      }
+    }
+    const clearAdded = () => {
+      let removed = 0
+      for (let k = panels.length - 1; k >= 0; k--) {
+        const p = panels[k]
+        if (!p.isAdded) continue
+        p.target.occupied.delete(p.key)
+        p.group.parent?.remove(p.group)
+        p.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.geometry.dispose()
+        })
+        panelByGroup.delete(p.group)
+        panels.splice(k, 1)
+        removed++
+      }
+      if (removed) {
+        addedRef.current = Math.max(0, addedRef.current - removed)
+        setAddedCount(addedRef.current)
+      }
+    }
+    viewerApiRef.current = { autoFill, clearAdded }
+
     // --- click-to-add panel placement ---
     const raycaster = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
@@ -748,6 +797,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
 
     return () => {
       cancelAnimationFrame(raf)
+      viewerApiRef.current = null
       observer.disconnect()
       controls.dispose()
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
@@ -835,6 +885,27 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         <button className={`${toolBtn} text-light`} title="Measure" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
           <i className="fi fi-rr-ruler" />
         </button>
+        <button
+          className={`${toolBtn} text-white`}
+          title="AI SmartRoof — auto-place the array"
+          disabled={aiState === 'processing'}
+          style={{
+            width: 'auto',
+            padding: '0 12px',
+            gap: 6,
+            background: 'linear-gradient(90deg,#7c3aed,#2563eb)',
+          }}
+          onClick={() => {
+            setAiState('processing')
+            window.setTimeout(() => {
+              viewerApiRef.current?.autoFill()
+              setAiState('done')
+            }, 1500)
+          }}
+        >
+          <i className={`fi ${aiState === 'processing' ? 'fi-rr-spinner' : 'fi-rr-magic'}`} />
+          {aiState === 'processing' ? 'Analyzing…' : 'AI SmartRoof'}
+        </button>
         <div className="ms-auto d-flex align-items-center gap-2 text-light fs-12">
           <span className="badge bg-secondary bg-opacity-75">{installation.panelCount + addedCount - removedCount} mod</span>
         </div>
@@ -884,20 +955,43 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
 
       <PowerMetricsOverlay installation={installation} panelCount={installation.panelCount + addedCount - removedCount} />
 
+      {/* AI SmartRoof — analyzing overlay */}
+      {aiState === 'processing' && (
+        <div
+          className="position-absolute d-flex align-items-center gap-2 px-3 py-2 rounded shadow"
+          style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)', background: '#11151c', color: '#fff' }}
+        >
+          <i className="fi fi-rr-spinner text-warning" />
+          <span className="fs-13 fw-semibold">AI SmartRoof analyzing roof…</span>
+        </div>
+      )}
+
       {/* AI SmartRoof complete action bar */}
-      {smartRoof && (
+      {aiState === 'done' && (
         <div
           className="position-absolute d-flex align-items-center gap-2 px-3 py-2 rounded shadow"
           style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)', background: '#11151c', color: '#fff' }}
         >
           <i className="fi fi-rr-check-circle text-success" />
-          <span className="fs-13 fw-semibold">AI SmartRoof complete</span>
-          <button className="btn btn-sm btn-outline-light">Edit</button>
-          <button className="btn btn-sm btn-outline-light">Delete</button>
-          <button className="btn btn-sm btn-warning" onClick={() => setSmartRoof(false)}>
+          <span className="fs-13 fw-semibold">
+            AI SmartRoof complete · {addedCount} panels added
+          </span>
+          <button className="btn btn-sm btn-outline-light" onClick={() => setAiState('idle')}>
+            Edit
+          </button>
+          <button
+            className="btn btn-sm btn-outline-light"
+            onClick={() => {
+              viewerApiRef.current?.clearAdded()
+              setAiState('idle')
+            }}
+          >
+            Delete
+          </button>
+          <button className="btn btn-sm btn-warning" onClick={() => setAiState('idle')}>
             Keep
           </button>
-          <button className="btn btn-sm text-light p-0 px-1" onClick={() => setSmartRoof(false)} aria-label="Dismiss">
+          <button className="btn btn-sm text-light p-0 px-1" onClick={() => setAiState('idle')} aria-label="Dismiss">
             <i className="fi fi-rr-cross-small" />
           </button>
         </div>
