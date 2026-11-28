@@ -2,6 +2,7 @@ import type { Installation } from './installationData'
 
 interface Props {
   installation: Installation
+  panelCount?: number
 }
 
 /** Extract the first numeric value from a string like "8.5 kW" or "12,800 kWh". */
@@ -14,9 +15,11 @@ const fmt = (n: number, digits = 0) =>
  * Floating power-production metrics panel overlaid on the 3D house viewer.
  * Every figure is derived from the installation's own design data.
  */
-const PowerMetricsOverlay = ({ installation }: Props) => {
-  const systemKw = parseNumber(installation.systemSize)
-  const annualKwh = parseNumber(installation.estimatedAnnualOutput)
+const PowerMetricsOverlay = ({ installation, panelCount }: Props) => {
+  const basePanels = installation.panelCount
+  const ratio = basePanels ? (panelCount ?? basePanels) / basePanels : 1
+  const systemKw = parseNumber(installation.systemSize) * ratio
+  const annualKwh = parseNumber(installation.estimatedAnnualOutput) * ratio
   const dailyKwh = annualKwh / 365
   const monthlyKwh = annualKwh / 12
   // EPA: ~1.56 lbs CO₂ avoided per kWh generated.

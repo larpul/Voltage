@@ -8,6 +8,7 @@ import { createFloorPlanTexture, createSolarPanelTexture } from './houseTextures
 
 interface Props {
   installation: Installation
+  onPanelChange?: (count: number) => void
 }
 
 const ORANGE = '#ff8c00'
@@ -35,7 +36,7 @@ const getAzimuth = (orientation: string) => {
  * footprint tracks panel count, the pitch follows the roof type and the array
  * is rotated to the real compass orientation.
  */
-const HouseViewer3D = ({ installation }: Props) => {
+const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const mountRef = useRef<HTMLDivElement>(null)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -679,6 +680,10 @@ const HouseViewer3D = ({ installation }: Props) => {
     if (canvas) canvas.style.cursor = adding || removing ? 'crosshair' : ''
   }, [adding, removing])
 
+  useEffect(() => {
+    onPanelChange?.(installation.panelCount + addedCount - removedCount)
+  }, [addedCount, removedCount, installation.panelCount, onPanelChange])
+
   return (
     <div className="position-relative rounded overflow-hidden border">
       <div
@@ -689,7 +694,10 @@ const HouseViewer3D = ({ installation }: Props) => {
           background: 'radial-gradient(120% 120% at 50% 12%, #fdfdfd 0%, #f2f2f2 55%, #e8e8e8 100%)',
         }}
       />
-      <PowerMetricsOverlay installation={installation} />
+      <PowerMetricsOverlay
+        installation={installation}
+        panelCount={installation.panelCount + addedCount - removedCount}
+      />
       <div className="position-absolute top-0 start-0 m-2 d-flex gap-1">
         <button
           type="button"

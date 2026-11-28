@@ -1,5 +1,9 @@
+import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Card, Row, Col, Badge } from 'react-bootstrap'
+
+/** Extract the first numeric value from a string like "8.5 kW" or "12,800 kWh". */
+const parseNumber = (s: string) => Number(s.replace(/[^0-9.]/g, '')) || 0
 import Avatar from '@/components/UiElements/Base/Avatars/Avatar'
 import { getInstallationById, phaseConfig, PHASE_STEPS } from '@/components/Dashboards/Solar/installationData'
 import AssignAgentDropdown from '@/components/Dashboards/Solar/AssignAgentDropdown'
@@ -10,6 +14,7 @@ import { downloadInstallationReport } from '@/components/Dashboards/Solar/genera
 const InstallationDetail = () => {
   const { id } = useParams<{ id: string }>()
   const project = getInstallationById(Number(id))
+  const [panelCount, setPanelCount] = useState(project?.panelCount ?? 0)
 
   if (!project) {
     return (
@@ -24,6 +29,18 @@ const InstallationDetail = () => {
 
   const phase = phaseConfig[project.phase]
   const progressPct = (phase.step / PHASE_STEPS) * 100
+
+  // Production figures re-scale with panels added/removed in the 3D view.
+  const basePanels = project.panelCount
+  const ratio = basePanels ? panelCount / basePanels : 1
+  const systemKw = parseNumber(project.systemSize) * ratio
+  const annualKwh = parseNumber(project.estimatedAnnualOutput) * ratio
+  const techSpecs = project.techSpecs.map((spec) => {
+    if (spec.label === 'Panel Count') return { ...spec, value: `${panelCount} panels` }
+    if (spec.label === 'DC System Size') return { ...spec, value: `${systemKw.toFixed(1)} kW` }
+    if (spec.label === 'Est. Annual Output') return { ...spec, value: `${Math.round(annualKwh).toLocaleString()} kWh` }
+    return spec
+  })
 
   return (
     <>
@@ -51,7 +68,7 @@ const InstallationDetail = () => {
                 <Badge bg={`${phase.color}-subtle`} text={phase.color}>
                   {project.phase}
                 </Badge>
-                <Badge bg="light" text="dark">{project.systemSize}</Badge>
+                <Badge bg="light" text="dark">{systemKw.toFixed(1)} kW</Badge>
                 <Badge bg="light" text="dark">{project.contractValue}</Badge>
               </div>
             </div>
@@ -83,7 +100,7 @@ const InstallationDetail = () => {
           </span>
         </Card.Header>
         <Card.Body>
-          <HouseViewer3D installation={project} />
+          <HouseViewer3D installation={project} onPanelChange={setPanelCount} />
         </Card.Body>
       </Card>
 
@@ -134,7 +151,7 @@ const InstallationDetail = () => {
             <Card.Body className="p-0">
               <table className="table mb-0">
                 <tbody>
-                  {project.techSpecs.map((spec, idx) => (
+                  {techSpecs.map((spec, idx) => (
                     <tr key={idx}>
                       <td className="fs-13 text-muted" style={{ width: '45%' }}>{spec.label}</td>
                       <td className="fs-13 fw-semibold">{spec.value}</td>
