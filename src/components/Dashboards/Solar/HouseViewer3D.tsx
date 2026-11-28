@@ -38,9 +38,13 @@ const getAzimuth = (orientation: string) => {
 const HouseViewer3D = ({ installation }: Props) => {
   const mountRef = useRef<HTMLDivElement>(null)
   const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const [addedCount, setAddedCount] = useState(0)
+  const [removedCount, setRemovedCount] = useState(0)
   const addModeRef = useRef(false)
+  const removeModeRef = useRef(false)
   const addedRef = useRef(0)
+  const removedRef = useRef(0)
   const controlsRef = useRef<OrbitControls | null>(null)
 
   useEffect(() => {
@@ -48,7 +52,9 @@ const HouseViewer3D = ({ installation }: Props) => {
     if (!mount) return
 
     addedRef.current = 0
+    removedRef.current = 0
     setAddedCount(0)
+    setRemovedCount(0)
 
     // --- dimensions derived from this installation's system ---
     const panelCount = Math.min(installation.panelCount, 36)
@@ -242,6 +248,7 @@ const HouseViewer3D = ({ installation }: Props) => {
       glass.position.y = 0.028
       group.add(glass)
       parent.add(group)
+      return group
     }
 
     type RoofTarget = {
@@ -260,6 +267,15 @@ const HouseViewer3D = ({ installation }: Props) => {
     }
     const roofTargets: RoofTarget[] = []
     const slabMeshes: THREE.Mesh[] = []
+
+    type PanelDesc = { group: THREE.Group; target: RoofTarget; key: string; isAdded: boolean }
+    const panels: PanelDesc[] = []
+    const panelByGroup = new Map<THREE.Object3D, PanelDesc>()
+    const registerPanel = (group: THREE.Group, target: RoofTarget, key: string, isAdded: boolean) => {
+      const desc = { group, target, key, isAdded }
+      panels.push(desc)
+      panelByGroup.set(group, desc)
+    }
 
     const wingPanelCount = Math.min(4, Math.max(0, Math.round(panelCount * 0.18)))
     const mainPanelCount = panelCount - wingPanelCount
@@ -283,22 +299,25 @@ const HouseViewer3D = ({ installation }: Props) => {
       const startZ = -colsLen / 2 + panelWidth / 2
 
       const occupied = new Set<string>()
+      const placedGroups: THREE.Group[] = []
       let placed = 0
       for (let r = 0; r < rows && placed < mainPanelCount; r++) {
         for (let c = 0; c < cols && placed < mainPanelCount; c++) {
-          addPanel(
-            mainSlope,
-            panelLen,
-            panelWidth,
-            startX + r * (panelLen + gap),
-            roofThickness / 2 + 0.035,
-            startZ + c * (panelWidth + gap),
+          placedGroups.push(
+            addPanel(
+              mainSlope,
+              panelLen,
+              panelWidth,
+              startX + r * (panelLen + gap),
+              roofThickness / 2 + 0.035,
+              startZ + c * (panelWidth + gap),
+            ),
           )
           occupied.add(`${r},${c}`)
           placed++
         }
       }
-      roofTargets.push({
+      const mainTarget: RoofTarget = {
         parent: mainSlope,
         slab: mainSlab!,
         originX: startX,
@@ -311,8 +330,12 @@ const HouseViewer3D = ({ installation }: Props) => {
         halfX: (slopeLength + 0.05) / 2 - 0.05,
         halfZ: (depth + overhang * 2) / 2 - 0.05,
         occupied,
-      })
+      }
+      roofTargets.push(mainTarget)
       slabMeshes.push(mainSlab!)
+      placedGroups.forEach((g, idx) =>
+        registerPanel(g, mainTarget, `${Math.floor(idx / cols)},${idx % cols}`, false),
+      )
     } else {
       // ballasted array lying flat on the membrane roof
       const gap = 0.06
@@ -325,22 +348,25 @@ const HouseViewer3D = ({ installation }: Props) => {
       const startX = -rowsLen / 2 + panelLen / 2
       const startZ = -colsLen / 2 + panelWidth / 2
       const occupied = new Set<string>()
+      const placedGroups: THREE.Group[] = []
       let placed = 0
       for (let r = 0; r < rows && placed < mainPanelCount; r++) {
         for (let c = 0; c < cols && placed < mainPanelCount; c++) {
-          addPanel(
-            house,
-            panelLen,
-            panelWidth,
-            startX + r * (panelLen + gap),
-            wallHeight + 0.34,
-            startZ + c * (panelWidth + gap),
+          placedGroups.push(
+            addPanel(
+              house,
+              panelLen,
+              panelWidth,
+              startX + r * (panelLen + gap),
+              wallHeight + 0.34,
+              startZ + c * (panelWidth + gap),
+            ),
           )
           occupied.add(`${r},${c}`)
           placed++
         }
       }
-      roofTargets.push({
+      const flatTarget: RoofTarget = {
         parent: house,
         slab: flatSlab!,
         originX: startX,
@@ -353,8 +379,12 @@ const HouseViewer3D = ({ installation }: Props) => {
         halfX: (width + overhang * 2) / 2 - 0.05,
         halfZ: (depth + overhang * 2) / 2 - 0.05,
         occupied,
-      })
+      }
+      roofTargets.push(flatTarget)
       slabMeshes.push(flatSlab!)
+      placedGroups.forEach((g, idx) =>
+        registerPanel(g, flatTarget, `${Math.floor(idx / cols)},${idx % cols}`, false),
+      )
     }
 
     {
@@ -364,18 +394,21 @@ const HouseViewer3D = ({ installation }: Props) => {
       const total = wingPanelCount > 0 ? wingPanelCount * panelW + (wingPanelCount - 1) * gap : 0
       const startX = -total / 2 + panelW / 2
       const occupied = new Set<string>()
+      const placedGroups: THREE.Group[] = []
       for (let i = 0; i < wingPanelCount; i++) {
-        addPanel(
-          wingRoof,
-          panelW,
-          panelLen,
-          startX + i * (panelW + gap),
-          roofThickness / 2 + 0.035,
-          -0.08,
+        placedGroups.push(
+          addPanel(
+            wingRoof,
+            panelW,
+            panelLen,
+            startX + i * (panelW + gap),
+            roofThickness / 2 + 0.035,
+            -0.08,
+          ),
         )
         occupied.add(`${i},0`)
       }
-      roofTargets.push({
+      const wingTarget: RoofTarget = {
         parent: wingRoof,
         slab: wingSlab,
         originX: startX,
@@ -388,8 +421,10 @@ const HouseViewer3D = ({ installation }: Props) => {
         halfX: (wingW + overhang * 2) / 2 - 0.05,
         halfZ: wingSlopeLen / 2 - 0.05,
         occupied,
-      })
+      }
+      roofTargets.push(wingTarget)
       slabMeshes.push(wingSlab)
+      placedGroups.forEach((g, idx) => registerPanel(g, wingTarget, `${idx},0`, false))
     }
 
     // --- click-to-add panel placement ---
@@ -416,14 +451,51 @@ const HouseViewer3D = ({ installation }: Props) => {
       const key = `${i},${j}`
       if (target.occupied.has(key)) return false
       target.occupied.add(key)
-      addPanel(target.parent, target.panelW, target.panelH, cx, target.placeY, cz)
+      const g = addPanel(target.parent, target.panelW, target.panelH, cx, target.placeY, cz)
+      registerPanel(g, target, key, true)
       return true
     }
+    const removeFromClick = (clientX: number, clientY: number): 'added' | 'design' | false => {
+      const rect = renderer.domElement.getBoundingClientRect()
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(pointer, camera)
+      const hits = raycaster.intersectObjects(
+        panels.map((p) => p.group),
+        true,
+      )
+      if (!hits.length) return false
+      let obj: THREE.Object3D | null = hits[0].object
+      let desc = panelByGroup.get(obj)
+      while (!desc && obj && obj.parent) {
+        obj = obj.parent
+        desc = panelByGroup.get(obj)
+      }
+      if (!desc) return false
+      desc.target.occupied.delete(desc.key)
+      desc.group.parent?.remove(desc.group)
+      desc.group.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose()
+      })
+      panelByGroup.delete(desc.group)
+      panels.splice(panels.indexOf(desc), 1)
+      return desc.isAdded ? 'added' : 'design'
+    }
     const onPointerDown = (e: PointerEvent) => {
-      if (!addModeRef.current) return
-      if (placeFromClick(e.clientX, e.clientY)) {
-        addedRef.current += 1
-        setAddedCount(addedRef.current)
+      if (addModeRef.current) {
+        if (placeFromClick(e.clientX, e.clientY)) {
+          addedRef.current += 1
+          setAddedCount(addedRef.current)
+        }
+      } else if (removeModeRef.current) {
+        const kind = removeFromClick(e.clientX, e.clientY)
+        if (kind === 'added') {
+          addedRef.current = Math.max(0, addedRef.current - 1)
+          setAddedCount(addedRef.current)
+        } else if (kind === 'design') {
+          removedRef.current += 1
+          setRemovedCount(removedRef.current)
+        }
       }
     }
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
@@ -551,7 +623,7 @@ const HouseViewer3D = ({ installation }: Props) => {
     controls.autoRotate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     controls.autoRotateSpeed = 0.55
     controls.update()
-    controls.enabled = !addModeRef.current
+    controls.enabled = !addModeRef.current && !removeModeRef.current
     controlsRef.current = controls
 
     // --- sizing ---
@@ -601,10 +673,11 @@ const HouseViewer3D = ({ installation }: Props) => {
 
   useEffect(() => {
     addModeRef.current = adding
-    if (controlsRef.current) controlsRef.current.enabled = !adding
+    removeModeRef.current = removing
+    if (controlsRef.current) controlsRef.current.enabled = !adding && !removing
     const canvas = mountRef.current?.querySelector('canvas')
-    if (canvas) canvas.style.cursor = adding ? 'crosshair' : ''
-  }, [adding])
+    if (canvas) canvas.style.cursor = adding || removing ? 'crosshair' : ''
+  }, [adding, removing])
 
   return (
     <div className="position-relative rounded overflow-hidden border">
@@ -617,16 +690,34 @@ const HouseViewer3D = ({ installation }: Props) => {
         }}
       />
       <PowerMetricsOverlay installation={installation} />
-      <button
-        type="button"
-        onClick={() => setAdding((v) => !v)}
-        className={`position-absolute top-0 start-0 m-2 btn btn-sm d-inline-flex align-items-center gap-1 ${
-          adding ? 'btn-warning' : 'btn-outline-warning'
-        }`}
-      >
-        <i className={`fi ${adding ? 'fi-rr-cross' : 'fi-rr-plus'}`} />
-        {adding ? 'Cancel' : 'Add Panel'}
-      </button>
+      <div className="position-absolute top-0 start-0 m-2 d-flex gap-1">
+        <button
+          type="button"
+          onClick={() => {
+            setAdding((v) => !v)
+            setRemoving(false)
+          }}
+          className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+            adding ? 'btn-warning' : 'btn-outline-warning'
+          }`}
+        >
+          <i className={`fi ${adding ? 'fi-rr-cross' : 'fi-rr-plus'}`} />
+          {adding ? 'Cancel' : 'Add Panel'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRemoving((v) => !v)
+            setAdding(false)
+          }}
+          className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+            removing ? 'btn-danger' : 'btn-outline-danger'
+          }`}
+        >
+          <i className={`fi ${removing ? 'fi-rr-cross' : 'fi-rr-minus'}`} />
+          {removing ? 'Cancel' : 'Remove'}
+        </button>
+      </div>
       {addedCount > 0 && (
         <span
           className="position-absolute badge rounded-pill bg-success bg-opacity-90 text-white"
@@ -635,10 +726,22 @@ const HouseViewer3D = ({ installation }: Props) => {
           {addedCount} added
         </span>
       )}
+      {removedCount > 0 && (
+        <span
+          className="position-absolute badge rounded-pill bg-danger bg-opacity-90 text-white"
+          style={{ top: 68, left: 8 }}
+        >
+          {removedCount} removed
+        </span>
+      )}
       <div className="position-absolute bottom-0 start-0 m-3 px-2 py-1 rounded-pill bg-dark bg-opacity-75 text-white fs-12">
         {adding
           ? 'Click a roof to place a panel'
-          : `Drag to rotate · Scroll to zoom${addedCount ? ` · ${addedCount} added` : ''}`}
+          : removing
+            ? 'Click a panel to remove it'
+            : `Drag to rotate · Scroll to zoom${addedCount ? ` · ${addedCount} added` : ''}${
+                removedCount ? ` · ${removedCount} removed` : ''
+              }`}
       </div>
     </div>
   )
