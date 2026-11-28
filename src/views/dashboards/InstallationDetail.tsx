@@ -5,7 +5,7 @@ import { Card, Row, Col, Badge } from 'react-bootstrap'
 /** Extract the first numeric value from a string like "8.5 kW" or "12,800 kWh". */
 const parseNumber = (s: string) => Number(s.replace(/[^0-9.]/g, '')) || 0
 import Avatar from '@/components/UiElements/Base/Avatars/Avatar'
-import { getInstallationById, phaseConfig, PHASE_STEPS } from '@/components/Dashboards/Solar/installationData'
+import { getInstallationById, getCustomerType, phaseConfig, PHASE_STEPS } from '@/components/Dashboards/Solar/installationData'
 import AssignAgentDropdown from '@/components/Dashboards/Solar/AssignAgentDropdown'
 import MilestonesCard from '@/components/Dashboards/Solar/MilestonesCard'
 import HouseViewer3D from '@/components/Dashboards/Solar/HouseViewer3D'
@@ -68,6 +68,7 @@ const InstallationDetail = () => {
                 <Badge bg={`${phase.color}-subtle`} text={phase.color}>
                   {project.phase}
                 </Badge>
+                <Badge bg="primary" text="white">{getCustomerType(project.id)}</Badge>
                 <Badge bg="light" text="dark">{systemKw.toFixed(1)} kW</Badge>
                 <Badge bg="light" text="dark">{project.contractValue}</Badge>
               </div>
@@ -96,7 +97,7 @@ const InstallationDetail = () => {
             Home 3D View
           </Card.Title>
           <span className="fs-12 text-muted">
-            {project.roofType} · {project.orientation}
+            {getCustomerType(project.id)} · {project.roofType} · {project.orientation}
           </span>
         </Card.Header>
         <Card.Body>

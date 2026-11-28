@@ -4,6 +4,8 @@ import avatar3 from '@/assets/images/avatars/3.png'
 import avatar4 from '@/assets/images/avatars/4.png'
 import avatar5 from '@/assets/images/avatars/5.png'
 import avatar6 from '@/assets/images/avatars/6.png'
+import type { CustomerType } from './houseStyles'
+import { HOME_STYLES, styleForCustomerType } from './houseStyles'
 
 export type Phase = 'Site Survey' | 'Permit Review' | 'Pending Install' | 'Installation' | 'Completed'
 
@@ -460,4 +462,24 @@ export const PHASE_STEPS = 5
 
 export function getInstallationById(id: number): Installation | undefined {
   return installations.find((i) => i.id === id)
+}
+
+/** Per-customer type used to pick the 3D home style. */
+const installationCustomerTypes: Record<number, CustomerType> = {
+  1: 'Residential',
+  2: 'Premium',
+  3: 'Premium',
+  4: 'Ranch',
+  5: 'Residential',
+  6: 'Ranch',
+  7: 'Premium',
+  8: 'Premium',
+}
+
+export function getCustomerType(id: number): CustomerType {
+  return installationCustomerTypes[id] ?? 'Residential'
+}
+
+export function getHomeStyleConfig(installation: Installation) {
+  return HOME_STYLES[styleForCustomerType(getCustomerType(installation.id))]
 }
