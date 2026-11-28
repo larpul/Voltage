@@ -1,6 +1,6 @@
 import { useThemeContext } from '@/common/context'
-import volt360LogoDark from '@/assets/images/logos/volt360-logo-dark.png'
-import volt360LogoLight from '@/assets/images/logos/volt360-logo-light.png'
+import volt360LogoDark from '@/assets/images/logos/volt360-logo-light.png'
+import volt360LogoLight from '@/assets/images/logos/volt360-logo-dark.png'
 
 const LogoWhite = () => {
   const { settings } = useThemeContext()
