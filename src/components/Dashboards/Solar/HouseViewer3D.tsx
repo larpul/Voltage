@@ -58,7 +58,11 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     const depth = base * 0.72 * cfg.depthScale
     const wallHeight = cfg.wallHeight
     const flatRoof = isFlatRoof(installation.roofType)
-    const pitch = flatRoof ? 0 : cfg.pitch
+    const pitch = flatRoof
+      ? 0
+      : installation.roofSlopeDeg
+        ? Math.tan(THREE.MathUtils.degToRad(installation.roofSlopeDeg))
+        : cfg.pitch
     const overhang = 0.34
     const roofThickness = 0.16
     const halfSpan = width / 2 + overhang
