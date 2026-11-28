@@ -6,6 +6,8 @@ import type { Installation } from './installationData'
 import { getHomeStyleConfig } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
 import RoofOutlineView from './RoofOutlineView'
+import DesignSidebar from './DesignSidebar'
+import SmartRoofPanel from './SmartRoofPanel'
 import { createAerialTexture, createSolarPanelTexture } from './houseTextures'
 
 interface Props {
@@ -39,7 +41,16 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [removedCount, setRemovedCount] = useState(0)
   const [tab, setTab] = useState<'Site' | 'System'>('Site')
   const [aiState, setAiState] = useState<'idle' | 'processing' | 'done'>('idle')
+  const [roofPanelOpen, setRoofPanelOpen] = useState(false)
   const viewerApiRef = useRef<{ autoFill: () => void; clearAdded: () => void } | null>(null)
+
+  const runAISmartRoof = () => {
+    setAiState('processing')
+    window.setTimeout(() => {
+      viewerApiRef.current?.autoFill()
+      setAiState('done')
+    }, 1500)
+  }
   const addModeRef = useRef(false)
   const removeModeRef = useRef(false)
   const addedRef = useRef(0)
@@ -895,13 +906,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
             gap: 6,
             background: 'linear-gradient(90deg,#7c3aed,#2563eb)',
           }}
-          onClick={() => {
-            setAiState('processing')
-            window.setTimeout(() => {
-              viewerApiRef.current?.autoFill()
-              setAiState('done')
-            }, 1500)
-          }}
+          onClick={runAISmartRoof}
         >
           <i className={`fi ${aiState === 'processing' ? 'fi-rr-spinner' : 'fi-rr-magic'}`} />
           {aiState === 'processing' ? 'Analyzing…' : 'AI SmartRoof'}
@@ -911,47 +916,16 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         </div>
       </div>
 
-      {/* left site / system sidebar */}
-      <div
-        className="position-absolute d-flex flex-column bg-white rounded shadow"
-        style={{ top: 46, left: 8, width: 168 }}
-      >
-        <div className="d-flex border-bottom">
-          {(['Site', 'System'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`btn btn-sm flex-fill rounded-0 border-0 ${
-                tab === t ? 'bg-white fw-semibold' : 'bg-light text-muted'
-              }`}
-              style={{ borderBottom: tab === t ? '2px solid #f59e0b' : 'none' }}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <div className="p-1 d-flex flex-column">
-          {[
-            { icon: 'fi-rr-home', label: 'Roof' },
-            { icon: 'fi-rr-cube', label: 'Obstructions' },
-            { icon: 'fi-rr-tree', label: 'Trees' },
-            { icon: 'fi-rr-square-plus', label: 'Components' },
-          ].map((row) => (
-            <button
-              key={row.label}
-              type="button"
-              className="btn btn-sm d-flex align-items-center justify-content-between text-start text-dark"
-            >
-              <span className="d-flex align-items-center gap-2">
-                <i className={`fi ${row.icon} text-muted`} />
-                {row.label}
-              </span>
-              <i className="fi fi-rr-angle-small-right text-muted" />
-            </button>
-          ))}
-        </div>
-      </div>
+      {/* left site / system sidebar with flyout tool menus */}
+      <DesignSidebar
+        tab={tab}
+        setTab={setTab}
+        aiState={aiState}
+        onAISmartRoof={runAISmartRoof}
+        onSelectRoof={() => setRoofPanelOpen(true)}
+      />
+
+      {roofPanelOpen && <SmartRoofPanel onClose={() => setRoofPanelOpen(false)} />}
 
       <PowerMetricsOverlay installation={installation} panelCount={installation.panelCount + addedCount - removedCount} />
 

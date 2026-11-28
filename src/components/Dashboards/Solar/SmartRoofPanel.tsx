@@ -1,0 +1,128 @@
+import { useState } from 'react'
+
+const propBtn =
+  'btn btn-sm w-100 bg-white border d-flex align-items-center justify-content-center gap-1 text-dark fs-13'
+const fieldLabel = 'fs-13 text-dark'
+const inputBox =
+  'form-control form-control-sm bg-light border-0 text-end text-dark fs-13'
+
+export default function SmartRoofPanel({ onClose }: { onClose: () => void }) {
+  const [roofType, setRoofType] = useState<'pitched' | 'flat'>('pitched')
+  const [height, setHeight] = useState('8.8')
+  const [stories, setStories] = useState('0.9')
+
+  return (
+    <div
+      className="position-absolute bg-white rounded shadow d-flex flex-column"
+      style={{ top: 46, right: 8, width: 236, zIndex: 15, maxHeight: 'calc(100% - 60px)', overflow: 'auto' }}
+    >
+      {/* header */}
+      <div className="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
+        <span className="fw-semibold text-dark fs-14">SmartRoof</span>
+        <div className="d-flex gap-2 text-muted">
+          <button type="button" className="btn btn-sm p-0 lh-1" title="Duplicate">
+            <i className="fi fi-rr-copy" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm p-0 lh-1 text-danger"
+            title="Delete"
+            onClick={onClose}
+          >
+            <i className="fi fi-rr-trash" />
+          </button>
+        </div>
+      </div>
+
+      {/* action buttons */}
+      <div className="p-2 d-grid gap-1">
+        <button type="button" className={propBtn}>
+          <i className="fi fi-rr-map" /> Fit to LIDAR
+        </button>
+        <button type="button" className={propBtn}>
+          <i className="fi fi-rr-edit" /> Edit roof
+        </button>
+        <button type="button" className={propBtn}>
+          <i className="fi fi-rr-move" /> Move
+        </button>
+        <button type="button" className={propBtn}>
+          <i className="fi fi-rr-expand" /> Explode
+        </button>
+      </div>
+
+      {/* roof type */}
+      <div className="px-3 py-2 border-top d-flex align-items-center justify-content-between">
+        <span className={fieldLabel}>Roof type</span>
+        <div className="d-flex border rounded overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setRoofType('pitched')}
+            className={`btn btn-sm px-2 ${roofType === 'pitched' ? 'bg-secondary text-white' : 'bg-light text-muted'}`}
+            title="Pitched"
+          >
+            <i className="fi fi-rr-home" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoofType('flat')}
+            className={`btn btn-sm px-2 ${roofType === 'flat' ? 'bg-secondary text-white' : 'bg-light text-muted'}`}
+            title="Flat"
+          >
+            <i className="fi fi-rr-square" />
+          </button>
+        </div>
+      </div>
+
+      {/* height to roof base */}
+      <div className="px-3 py-2 border-top d-flex align-items-center justify-content-between">
+        <span className={fieldLabel}>Height to roof base</span>
+        <div className="d-flex align-items-center" style={{ width: 110 }}>
+          <input
+            className={inputBox}
+            value={height}
+            onChange={(e) => setHeight(e.target.value)}
+          />
+          <span className="badge bg-light text-muted border ms-1 fs-12">ft</span>
+        </div>
+      </div>
+
+      {/* stories */}
+      <div className="px-3 py-2 border-top d-flex align-items-center justify-content-between">
+        <span className={fieldLabel}>Stories</span>
+        <input
+          className={inputBox}
+          style={{ width: 110 }}
+          value={stories}
+          onChange={(e) => setStories(e.target.value)}
+        />
+      </div>
+
+      {/* roof properties */}
+      <div className="px-3 py-2 border-top d-flex align-items-center justify-content-between">
+        <span className="fw-semibold text-dark fs-13">Roof properties</span>
+        <button type="button" className="btn btn-sm p-0 text-muted" title="Edit">
+          <i className="fi fi-rr-edit" />
+        </button>
+      </div>
+      <div className="px-3 pb-3">
+        {[
+          { label: 'Roof surface' },
+          { label: 'Framing type' },
+          { label: 'Framing size', info: true },
+          { label: 'Framing spacing', info: true },
+        ].map((r) => (
+          <div
+            key={r.label}
+            className="d-flex align-items-center justify-content-between border-bottom py-1"
+          >
+            <span className="fs-13 text-muted d-flex align-items-center gap-1">
+              {r.label}
+              {r.info && <i className="fi fi-rr-info text-muted" style={{ fontSize: 11 }} />}
+            </span>
+            <span className="fs-13 text-muted">—</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
