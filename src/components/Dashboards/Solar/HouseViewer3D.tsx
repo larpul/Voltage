@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -37,10 +37,18 @@ const getAzimuth = (orientation: string) => {
  */
 const HouseViewer3D = ({ installation }: Props) => {
   const mountRef = useRef<HTMLDivElement>(null)
+  const [adding, setAdding] = useState(false)
+  const [addedCount, setAddedCount] = useState(0)
+  const addModeRef = useRef(false)
+  const addedRef = useRef(0)
+  const controlsRef = useRef<OrbitControls | null>(null)
 
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
+
+    addedRef.current = 0
+    setAddedCount(0)
 
     // --- dimensions derived from this installation's system ---
     const panelCount = Math.min(installation.panelCount, 36)
@@ -150,11 +158,14 @@ const HouseViewer3D = ({ installation }: Props) => {
 
     // --- roof ---
     let mainSlope: THREE.Group | null = null
+    let mainSlab: THREE.Mesh | null = null
+    let flatSlab: THREE.Mesh | null = null
     if (flatRoof) {
       const slab = add(
         new THREE.Mesh(new THREE.BoxGeometry(width + overhang * 2, 0.3, depth + overhang * 2), roofMat),
       )
       slab.position.y = wallHeight + 0.15
+      flatSlab = slab
       const lip = add(
         new THREE.Mesh(new THREE.BoxGeometry(width + overhang * 2, 0.08, depth + overhang * 2), roofEdgeMat),
       )
@@ -180,7 +191,10 @@ const HouseViewer3D = ({ installation }: Props) => {
         )
         slab.position.y = 0
         house.add(slope)
-        if (side === 1) mainSlope = slope
+        if (side === 1) {
+          mainSlope = slope
+          mainSlab = slab
+        }
       }
 
       const ridge = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, depth + overhang * 2 + 0.02), roofEdgeMat))
@@ -207,7 +221,10 @@ const HouseViewer3D = ({ installation }: Props) => {
     wingRoof.position.set(wingX, flatRoof ? wingH + roofThickness / 2 : wingH + wingRise / 2, wingRoofZ)
     wingRoof.rotation.x = wingAngle
     const wingSlopeLen = flatRoof ? wingRoofLen : Math.hypot(wingRoofLen, wingRise)
-    add(new THREE.Mesh(new THREE.BoxGeometry(wingW + overhang * 2, roofThickness, wingSlopeLen), roofMat), wingRoof)
+    const wingSlab = add(
+      new THREE.Mesh(new THREE.BoxGeometry(wingW + overhang * 2, roofThickness, wingSlopeLen), roofMat),
+      wingRoof,
+    )
     const wingFascia = add(
       new THREE.Mesh(new THREE.BoxGeometry(wingW + overhang * 2 + 0.02, 0.1, 0.08), roofEdgeMat),
       wingRoof,
@@ -226,6 +243,23 @@ const HouseViewer3D = ({ installation }: Props) => {
       group.add(glass)
       parent.add(group)
     }
+
+    type RoofTarget = {
+      parent: THREE.Object3D
+      slab: THREE.Mesh
+      originX: number
+      originZ: number
+      cellW: number
+      cellD: number
+      panelW: number
+      panelH: number
+      placeY: number
+      halfX: number
+      halfZ: number
+      occupied: Set<string>
+    }
+    const roofTargets: RoofTarget[] = []
+    const slabMeshes: THREE.Mesh[] = []
 
     const wingPanelCount = Math.min(4, Math.max(0, Math.round(panelCount * 0.18)))
     const mainPanelCount = panelCount - wingPanelCount
@@ -248,6 +282,7 @@ const HouseViewer3D = ({ installation }: Props) => {
       const startX = -rowsLen / 2 + panelLen / 2
       const startZ = -colsLen / 2 + panelWidth / 2
 
+      const occupied = new Set<string>()
       let placed = 0
       for (let r = 0; r < rows && placed < mainPanelCount; r++) {
         for (let c = 0; c < cols && placed < mainPanelCount; c++) {
@@ -259,9 +294,25 @@ const HouseViewer3D = ({ installation }: Props) => {
             roofThickness / 2 + 0.035,
             startZ + c * (panelWidth + gap),
           )
+          occupied.add(`${r},${c}`)
           placed++
         }
       }
+      roofTargets.push({
+        parent: mainSlope,
+        slab: mainSlab!,
+        originX: startX,
+        originZ: startZ,
+        cellW: panelLen + gap,
+        cellD: panelWidth + gap,
+        panelW: panelLen,
+        panelH: panelWidth,
+        placeY: roofThickness / 2 + 0.035,
+        halfX: (slopeLength + 0.05) / 2 - 0.05,
+        halfZ: (depth + overhang * 2) / 2 - 0.05,
+        occupied,
+      })
+      slabMeshes.push(mainSlab!)
     } else {
       // ballasted array lying flat on the membrane roof
       const gap = 0.06
@@ -273,6 +324,7 @@ const HouseViewer3D = ({ installation }: Props) => {
       const colsLen = cols * panelWidth + (cols - 1) * gap
       const startX = -rowsLen / 2 + panelLen / 2
       const startZ = -colsLen / 2 + panelWidth / 2
+      const occupied = new Set<string>()
       let placed = 0
       for (let r = 0; r < rows && placed < mainPanelCount; r++) {
         for (let c = 0; c < cols && placed < mainPanelCount; c++) {
@@ -284,17 +336,34 @@ const HouseViewer3D = ({ installation }: Props) => {
             wallHeight + 0.34,
             startZ + c * (panelWidth + gap),
           )
+          occupied.add(`${r},${c}`)
           placed++
         }
       }
+      roofTargets.push({
+        parent: house,
+        slab: flatSlab!,
+        originX: startX,
+        originZ: startZ,
+        cellW: panelLen + gap,
+        cellD: panelWidth + gap,
+        panelW: panelLen,
+        panelH: panelWidth,
+        placeY: wallHeight + 0.34,
+        halfX: (width + overhang * 2) / 2 - 0.05,
+        halfZ: (depth + overhang * 2) / 2 - 0.05,
+        occupied,
+      })
+      slabMeshes.push(flatSlab!)
     }
 
-    if (wingPanelCount > 0) {
+    {
       const gap = 0.07
       const panelW = 0.6
       const panelLen = 0.5
-      const total = wingPanelCount * panelW + (wingPanelCount - 1) * gap
+      const total = wingPanelCount > 0 ? wingPanelCount * panelW + (wingPanelCount - 1) * gap : 0
       const startX = -total / 2 + panelW / 2
+      const occupied = new Set<string>()
       for (let i = 0; i < wingPanelCount; i++) {
         addPanel(
           wingRoof,
@@ -304,8 +373,60 @@ const HouseViewer3D = ({ installation }: Props) => {
           roofThickness / 2 + 0.035,
           -0.08,
         )
+        occupied.add(`${i},0`)
+      }
+      roofTargets.push({
+        parent: wingRoof,
+        slab: wingSlab,
+        originX: startX,
+        originZ: -0.08,
+        cellW: panelW + gap,
+        cellD: panelLen + gap,
+        panelW,
+        panelH: panelLen,
+        placeY: roofThickness / 2 + 0.035,
+        halfX: (wingW + overhang * 2) / 2 - 0.05,
+        halfZ: wingSlopeLen / 2 - 0.05,
+        occupied,
+      })
+      slabMeshes.push(wingSlab)
+    }
+
+    // --- click-to-add panel placement ---
+    const raycaster = new THREE.Raycaster()
+    const pointer = new THREE.Vector2()
+    const placeFromClick = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect()
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(pointer, camera)
+      const hits = raycaster.intersectObjects(slabMeshes, false)
+      if (!hits.length) return false
+      const hit = hits[0]
+      const target = roofTargets.find((t) => t.slab === hit.object)
+      if (!target) return false
+      target.parent.updateWorldMatrix(true, false)
+      const local = target.parent.worldToLocal(hit.point.clone())
+      const i = Math.round((local.x - target.originX) / target.cellW)
+      const j = Math.round((local.z - target.originZ) / target.cellD)
+      const cx = target.originX + i * target.cellW
+      const cz = target.originZ + j * target.cellD
+      if (Math.abs(cx) + target.panelW / 2 > target.halfX) return false
+      if (Math.abs(cz) + target.panelH / 2 > target.halfZ) return false
+      const key = `${i},${j}`
+      if (target.occupied.has(key)) return false
+      target.occupied.add(key)
+      addPanel(target.parent, target.panelW, target.panelH, cx, target.placeY, cz)
+      return true
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (!addModeRef.current) return
+      if (placeFromClick(e.clientX, e.clientY)) {
+        addedRef.current += 1
+        setAddedCount(addedRef.current)
       }
     }
+    renderer.domElement.addEventListener('pointerdown', onPointerDown)
 
     // --- chimney (pitched roofs only, clear of the array) ---
     if (!flatRoof) {
@@ -430,6 +551,8 @@ const HouseViewer3D = ({ installation }: Props) => {
     controls.autoRotate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     controls.autoRotateSpeed = 0.55
     controls.update()
+    controls.enabled = !addModeRef.current
+    controlsRef.current = controls
 
     // --- sizing ---
     const resize = () => {
@@ -458,6 +581,8 @@ const HouseViewer3D = ({ installation }: Props) => {
       cancelAnimationFrame(raf)
       observer.disconnect()
       controls.dispose()
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      controlsRef.current = null
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose()
@@ -474,6 +599,13 @@ const HouseViewer3D = ({ installation }: Props) => {
     }
   }, [installation])
 
+  useEffect(() => {
+    addModeRef.current = adding
+    if (controlsRef.current) controlsRef.current.enabled = !adding
+    const canvas = mountRef.current?.querySelector('canvas')
+    if (canvas) canvas.style.cursor = adding ? 'crosshair' : ''
+  }, [adding])
+
   return (
     <div className="position-relative rounded overflow-hidden border">
       <div
@@ -485,8 +617,28 @@ const HouseViewer3D = ({ installation }: Props) => {
         }}
       />
       <PowerMetricsOverlay installation={installation} />
+      <button
+        type="button"
+        onClick={() => setAdding((v) => !v)}
+        className={`position-absolute top-0 start-0 m-2 btn btn-sm d-inline-flex align-items-center gap-1 ${
+          adding ? 'btn-warning' : 'btn-outline-warning'
+        }`}
+      >
+        <i className={`fi ${adding ? 'fi-rr-cross' : 'fi-rr-plus'}`} />
+        {adding ? 'Cancel' : 'Add Panel'}
+      </button>
+      {addedCount > 0 && (
+        <span
+          className="position-absolute badge rounded-pill bg-success bg-opacity-90 text-white"
+          style={{ top: 44, left: 8 }}
+        >
+          {addedCount} added
+        </span>
+      )}
       <div className="position-absolute bottom-0 start-0 m-3 px-2 py-1 rounded-pill bg-dark bg-opacity-75 text-white fs-12">
-        Drag to rotate · Scroll to zoom
+        {adding
+          ? 'Click a roof to place a panel'
+          : `Drag to rotate · Scroll to zoom${addedCount ? ` · ${addedCount} added` : ''}`}
       </div>
     </div>
   )
