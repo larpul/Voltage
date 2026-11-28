@@ -69,14 +69,7 @@ const RoofOutlineView = ({ installation, onClose }: Props) => {
         </g>
       )
     })
-    return (
-      <g key={ri}>
-        {cells}
-        <text x={ax + aw + 6} y={y + rowH / 2 + 3} fontSize={8} fill="#6c757d">
-          String {ri + 1} · {count}
-        </text>
-      </g>
-    )
+    return <g key={ri}>{cells}</g>
   })
 
   // numbered callouts that match the plan drawing
@@ -101,10 +94,10 @@ const RoofOutlineView = ({ installation, onClose }: Props) => {
 
   return (
     <div
-      className="position-absolute d-flex align-items-center justify-content-center"
-      style={{ inset: 0, background: 'rgba(15,23,42,0.6)', zIndex: 5 }}
+      className="position-fixed d-flex align-items-center justify-content-center p-3"
+      style={{ inset: 0, background: 'rgba(15,23,42,0.6)', zIndex: 1050, overflow: 'auto' }}
     >
-      <div className="card shadow" style={{ width: '94%', maxWidth: 600 }}>
+      <div className="card shadow" style={{ width: '100%', maxWidth: 560 }}>
         <div className="card-header d-flex justify-content-between align-items-center py-2">
           <span className="fw-semibold fs-13">
             <i className="fi fi-rr-grid me-2" />
@@ -218,8 +211,8 @@ const RoofOutlineView = ({ installation, onClose }: Props) => {
             <polygon points="466,200 462,192 470,192" fill="#333" />
 
             {/* footer note */}
-            <text x={135} y={338} fontSize={8} fill="#6c757d">
-              Module 67.8" × 44.6" (portrait) · Roof 2,636.48 ft² · 27.88% covered · Setbacks per IRC R324
+            <text x={130} y={338} fontSize={8} fill="#6c757d">
+              Module 67.8" × 44.6" · 2,636 ft² · 27.88% covered · IRC R324
             </text>
           </svg>
         </div>
