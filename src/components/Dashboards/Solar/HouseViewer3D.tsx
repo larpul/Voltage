@@ -6,7 +6,7 @@ import type { Installation } from './installationData'
 import { getHomeStyleConfig } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
 import RoofOutlineView from './RoofOutlineView'
-import { createFloorPlanTexture, createSolarPanelTexture } from './houseTextures'
+import { createAerialTexture, createSolarPanelTexture } from './houseTextures'
 
 interface Props {
   installation: Installation
@@ -37,6 +37,8 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [outline, setOutline] = useState(false)
   const [addedCount, setAddedCount] = useState(0)
   const [removedCount, setRemovedCount] = useState(0)
+  const [tab, setTab] = useState<'Site' | 'System'>('Site')
+  const [smartRoof, setSmartRoof] = useState(true)
   const addModeRef = useRef(false)
   const removeModeRef = useRef(false)
   const addedRef = useRef(0)
@@ -112,7 +114,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
 
     // --- textures & materials (style-driven colors) ---
     const panelTexture = createSolarPanelTexture()
-    const { texture: planTexture, spanMeters: planSpan } = createFloorPlanTexture(width, depth)
+    const aerialTexture = createAerialTexture(width, depth)
 
     const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.82, metalness: 0.02 })
     const roofMat = new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.5, metalness: 0.08 })
@@ -146,8 +148,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     })
     const doorMat = new THREE.MeshStandardMaterial({ color: cfg.doorColor, roughness: 0.5, metalness: 0.25 })
     const recessMat = new THREE.MeshStandardMaterial({ color: '#191c20', roughness: 0.9 })
-    const groundMat = new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.96, metalness: 0 })
-    const planMat = new THREE.MeshBasicMaterial({ map: planTexture, transparent: true, opacity: 1, depthWrite: false })
+    const groundMat = new THREE.MeshStandardMaterial({ map: aerialTexture, roughness: 0.96, metalness: 0 })
 
     const house = new THREE.Group()
     const add = (mesh: THREE.Mesh, parent: THREE.Object3D = house) => {
@@ -162,11 +163,6 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     house.add(ground)
-
-    const plan = new THREE.Mesh(new THREE.PlaneGeometry(planSpan, planSpan), planMat)
-    plan.rotation.x = -Math.PI / 2
-    plan.position.y = 0.004
-    house.add(plan)
 
     // --- walls ---
     const walls = add(new THREE.Mesh(new THREE.BoxGeometry(width, wallHeight, depth), wallMat))
@@ -559,6 +555,41 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       chimneyCap.position.set(chimney.position.x, chimneyTop + 0.035, 0)
     }
 
+    // --- roof dimension labels (billboard sprites that always face the camera) ---
+    const labelTextures: THREE.Texture[] = []
+    const makeDimLabel = (text: string, x: number, y: number, z: number) => {
+      const c = document.createElement('canvas')
+      c.width = 256
+      c.height = 64
+      const ctx = c.getContext('2d')!
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'
+      ctx.fillRect(0, 0, 256, 64)
+      ctx.strokeStyle = '#1a1a1a'
+      ctx.lineWidth = 3
+      ctx.strokeRect(2, 2, 252, 60)
+      ctx.fillStyle = '#1a1a1a'
+      ctx.font = 'bold 32px Inter, Arial, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, 128, 34)
+      const tex = new THREE.CanvasTexture(c)
+      tex.colorSpace = THREE.SRGBColorSpace
+      labelTextures.push(tex)
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }))
+      s.position.set(x, y, z)
+      s.scale.set(1.5, 0.38, 1)
+      house.add(s)
+    }
+    const spanFt = dims ? dims.spanFt : Number((width * FT_PER_UNIT).toFixed(1))
+    const lenFt = dims ? dims.lengthFt : Number((depth * FT_PER_UNIT).toFixed(1))
+    if (!flatRoof) {
+      makeDimLabel(`${lenFt} ft`, 0, wallHeight + roofRise + 0.5, depth / 2 + overhang + 0.1)
+      makeDimLabel(`${spanFt} ft`, halfSpan + 0.15, wallHeight + roofRise * 0.5, 0)
+    } else {
+      makeDimLabel(`${lenFt} ft`, 0, wallHeight + 0.45, depth / 2 + overhang + 0.1)
+      makeDimLabel(`${spanFt} ft`, halfSpan + 0.15, wallHeight + 0.4, 0)
+    }
+
     // --- windows ---
     const addWindow = (x: number, y: number, z: number, w: number, h: number, rotY = 0) => {
       const group = new THREE.Group()
@@ -730,7 +761,8 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         }
       })
       panelTexture.dispose()
-      planTexture.dispose()
+      aerialTexture.dispose()
+      labelTextures.forEach((t) => t.dispose())
       envRT.dispose()
       renderer.dispose()
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement)
@@ -749,84 +781,158 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     onPanelChange?.(installation.panelCount + addedCount - removedCount)
   }, [addedCount, removedCount, installation.panelCount, onPanelChange])
 
+  const toolBtn = 'btn btn-sm border-0 d-inline-flex align-items-center justify-content-center'
+  const mode = adding ? 'adding' : removing ? 'removing' : ''
+
   return (
-    <div className="position-relative rounded overflow-hidden border">
+    <div className="position-relative rounded overflow-hidden border" style={{ height: 560 }}>
+      <div ref={mountRef} style={{ height: '100%', width: '100%', background: '#0e1116' }} />
+
+      {/* top toolbar */}
       <div
-        ref={mountRef}
-        style={{
-          height: '380px',
-          width: '100%',
-          background: 'radial-gradient(120% 120% at 50% 12%, #fdfdfd 0%, #f2f2f2 55%, #e8e8e8 100%)',
-        }}
-      />
-      <PowerMetricsOverlay
-        installation={installation}
-        panelCount={installation.panelCount + addedCount - removedCount}
-      />
-      <div className="position-absolute top-0 start-0 m-2 d-flex gap-1">
+        className="position-absolute top-0 start-0 end-0 d-flex align-items-center gap-1 px-2 py-1"
+        style={{ background: 'rgba(18,20,26,0.92)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}
+      >
+        <button className={`${toolBtn} text-light`} title="Select" style={{ width: 30, background: 'rgba(255,255,255,0.1)' }}>
+          <i className="fi fi-rr-mouse-pointer" />
+        </button>
         <button
-          type="button"
+          className={`${toolBtn} ${adding ? 'text-dark' : 'text-light'}`}
+          title="Add panel"
+          style={{ width: 30, background: adding ? '#f59e0b' : 'rgba(255,255,255,0.06)' }}
           onClick={() => {
             setAdding((v) => !v)
             setRemoving(false)
           }}
-          className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
-            adding ? 'btn-warning' : 'btn-outline-warning'
-          }`}
         >
           <i className={`fi ${adding ? 'fi-rr-cross' : 'fi-rr-plus'}`} />
-          {adding ? 'Cancel' : 'Add Panel'}
         </button>
         <button
-          type="button"
+          className={`${toolBtn} ${removing ? 'text-white' : 'text-light'}`}
+          title="Remove panel"
+          style={{ width: 30, background: removing ? '#dc3545' : 'rgba(255,255,255,0.06)' }}
           onClick={() => {
             setRemoving((v) => !v)
             setAdding(false)
           }}
-          className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
-            removing ? 'btn-danger' : 'btn-outline-danger'
-          }`}
         >
           <i className={`fi ${removing ? 'fi-rr-cross' : 'fi-rr-minus'}`} />
-          {removing ? 'Cancel' : 'Remove'}
         </button>
+        <div className="vr mx-1" style={{ height: 18, background: 'rgba(255,255,255,0.15)' }} />
         {installation.designSet && (
           <button
-            type="button"
+            className={`${toolBtn} text-light`}
+            title="Roof outline"
+            style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}
             onClick={() => setOutline(true)}
-            className="btn btn-sm d-inline-flex align-items-center gap-1 btn-outline-info"
           >
             <i className="fi fi-rr-grid" />
-            Roof Outline
           </button>
         )}
+        <button className={`${toolBtn} text-light`} title="Layers" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
+          <i className="fi fi-rr-layers" />
+        </button>
+        <button className={`${toolBtn} text-light`} title="Measure" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
+          <i className="fi fi-rr-ruler" />
+        </button>
+        <div className="ms-auto d-flex align-items-center gap-2 text-light fs-12">
+          <span className="badge bg-secondary bg-opacity-75">{installation.panelCount + addedCount - removedCount} mod</span>
+        </div>
       </div>
-      {addedCount > 0 && (
-        <span
-          className="position-absolute badge rounded-pill bg-success bg-opacity-90 text-white"
-          style={{ top: 44, left: 8 }}
-        >
-          {addedCount} added
-        </span>
-      )}
-      {removedCount > 0 && (
-        <span
-          className="position-absolute badge rounded-pill bg-danger bg-opacity-90 text-white"
-          style={{ top: 68, left: 8 }}
-        >
-          {removedCount} removed
-        </span>
-      )}
-      {outline && <RoofOutlineView installation={installation} onClose={() => setOutline(false)} />}
-      <div className="position-absolute bottom-0 start-0 m-3 px-2 py-1 rounded-pill bg-dark bg-opacity-75 text-white fs-12">
-        {adding
-          ? 'Click a roof to place a panel'
-          : removing
-            ? 'Click a panel to remove it'
-            : `Drag to rotate · Scroll to zoom${addedCount ? ` · ${addedCount} added` : ''}${
-                removedCount ? ` · ${removedCount} removed` : ''
+
+      {/* left site / system sidebar */}
+      <div
+        className="position-absolute d-flex flex-column bg-white rounded shadow"
+        style={{ top: 46, left: 8, width: 168 }}
+      >
+        <div className="d-flex border-bottom">
+          {(['Site', 'System'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`btn btn-sm flex-fill rounded-0 border-0 ${
+                tab === t ? 'bg-white fw-semibold' : 'bg-light text-muted'
               }`}
+              style={{ borderBottom: tab === t ? '2px solid #f59e0b' : 'none' }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="p-1 d-flex flex-column">
+          {[
+            { icon: 'fi-rr-home', label: 'Roof' },
+            { icon: 'fi-rr-cube', label: 'Obstructions' },
+            { icon: 'fi-rr-tree', label: 'Trees' },
+            { icon: 'fi-rr-square-plus', label: 'Components' },
+          ].map((row) => (
+            <button
+              key={row.label}
+              type="button"
+              className="btn btn-sm d-flex align-items-center justify-content-between text-start text-dark"
+            >
+              <span className="d-flex align-items-center gap-2">
+                <i className={`fi ${row.icon} text-muted`} />
+                {row.label}
+              </span>
+              <i className="fi fi-rr-angle-small-right text-muted" />
+            </button>
+          ))}
+        </div>
       </div>
+
+      <PowerMetricsOverlay installation={installation} panelCount={installation.panelCount + addedCount - removedCount} />
+
+      {/* AI SmartRoof complete action bar */}
+      {smartRoof && (
+        <div
+          className="position-absolute d-flex align-items-center gap-2 px-3 py-2 rounded shadow"
+          style={{ left: '50%', bottom: 14, transform: 'translateX(-50%)', background: '#11151c', color: '#fff' }}
+        >
+          <i className="fi fi-rr-check-circle text-success" />
+          <span className="fs-13 fw-semibold">AI SmartRoof complete</span>
+          <button className="btn btn-sm btn-outline-light">Edit</button>
+          <button className="btn btn-sm btn-outline-light">Delete</button>
+          <button className="btn btn-sm btn-warning" onClick={() => setSmartRoof(false)}>
+            Keep
+          </button>
+          <button className="btn btn-sm text-light p-0 px-1" onClick={() => setSmartRoof(false)} aria-label="Dismiss">
+            <i className="fi fi-rr-cross-small" />
+          </button>
+        </div>
+      )}
+
+      {/* bottom-left: map provider + hint */}
+      <div className="position-absolute bottom-0 start-0 m-2 d-flex flex-column gap-1">
+        <span className="px-2 py-1 rounded small text-dark" style={{ background: 'rgba(255,255,255,0.85)' }}>
+          <i className="fi fi-rr-globe me-1" />
+          Nearmap · Apr 18, 2026
+        </span>
+        <span className="px-2 py-1 rounded-pill small text-white" style={{ background: 'rgba(0,0,0,0.55)' }}>
+          {mode === 'adding'
+            ? 'Click a roof to place a panel'
+            : mode === 'removing'
+              ? 'Click a panel to remove it'
+              : `Drag to rotate · Scroll to zoom${addedCount ? ` · ${addedCount} added` : ''}${
+                  removedCount ? ` · ${removedCount} removed` : ''
+                }`}
+        </span>
+      </div>
+
+      {/* bottom-right: navigation cube */}
+      <div
+        className="position-absolute d-flex flex-column align-items-center justify-content-center rounded shadow"
+        style={{ bottom: 14, right: 10, width: 52, height: 52, background: 'rgba(255,255,255,0.92)', color: '#333' }}
+      >
+        <span className="fw-bold fs-12">TOP</span>
+        <div className="d-flex">
+          <span className="px-1 small text-muted">S</span>
+          <span className="px-1 small text-primary">E</span>
+        </div>
+      </div>
+
+      {outline && <RoofOutlineView installation={installation} onClose={() => setOutline(false)} />}
     </div>
   )
 }
