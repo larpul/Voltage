@@ -8,7 +8,7 @@ const LogoWhite = () => {
 
   return (
     <div className="barnd-logo">
-      <img src={logo} alt="Volt360 — Solutions for a Greener Planet" style={{ height: '40px', width: 'auto' }} />
+      <img src={logo} alt="Volt360 — Solutions for a Greener Planet" style={{ height: '56px', width: 'auto' }} />
     </div>
   )
 }
