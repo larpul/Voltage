@@ -224,10 +224,12 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     }
 
     // --- lower wing with the entry ---
+    // For a plan-set house the lower wing forms the L-shaped footprint from the
+    // drawing (front-left, single-story); otherwise it stays as the entry wing.
     const wingW = width * 0.5
-    const wingD = depth * 0.52
-    const wingH = wallHeight * 0.78
-    const wingX = width * 0.21
+    const wingD = dims ? depth * 0.32 : depth * 0.52
+    const wingH = dims ? wallHeight * 0.58 : wallHeight * 0.78
+    const wingX = dims ? -width * 0.25 : width * 0.21
     const wingBack = depth / 2 - 0.1
     const wingFront = depth / 2 + wingD
     const wingLen = wingFront - wingBack
@@ -576,7 +578,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     addWindow(width / 2 + 0.03, 1.72, depth * 0.16, 0.9, 1.15, Math.PI / 2)
 
     // --- balcony on the front-left, with a sliding door behind it ---
-    if (cfg.balcony) {
+    if (cfg.balcony && !dims) {
       const balconyW = width * 0.36
       const balconyD = 0.95
       const balconyX = -width * 0.26
