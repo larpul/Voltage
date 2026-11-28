@@ -1,11 +1,14 @@
 import { useState } from 'react'
 
+export type DrawTool = 'none' | 'rectangle' | 'circle' | 'polygon'
+
 type SubItem = {
   icon: string
   label: string
   key?: string
   ai?: boolean
-  action?: 'smartRoof' | 'selectRoof' | 'none'
+  action?: 'smartRoof' | 'selectRoof' | 'tool' | 'none'
+  tool?: Exclude<DrawTool, 'none'>
 }
 
 type MenuItem = {
@@ -31,9 +34,9 @@ const siteMenu: MenuItem[] = [
     label: 'Obstructions',
     sub: [
       { icon: 'fi-rr-magic', label: 'AI obstructions', ai: true },
-      { icon: 'fi-rr-shapes', label: 'Polygon', key: 'Q' },
-      { icon: 'fi-rr-square', label: 'Rectangle', key: 'W' },
-      { icon: 'fi-rr-circle', label: 'Circle', key: 'E' },
+      { icon: 'fi-rr-shapes', label: 'Polygon', key: 'Q', action: 'tool', tool: 'polygon' },
+      { icon: 'fi-rr-square', label: 'Rectangle', key: 'W', action: 'tool', tool: 'rectangle' },
+      { icon: 'fi-rr-circle', label: 'Circle', key: 'E', action: 'tool', tool: 'circle' },
     ],
   },
   {
@@ -109,16 +112,18 @@ const rowBtn =
 function FlyoutItem({
   item,
   onAction,
+  active,
 }: {
   item: SubItem
-  onAction: (a: SubItem['action']) => void
+  onAction: (a: SubItem['action'], tool?: Exclude<DrawTool, 'none'>) => void
+  active: boolean
 }) {
   return (
     <button
       type="button"
-      onClick={() => onAction(item.action)}
+      onClick={() => onAction(item.action, item.tool)}
       className={`${rowBtn} px-2 py-1`}
-      style={{ minHeight: 30 }}
+      style={{ minHeight: 30, background: active ? '#fde68a' : 'transparent' }}
     >
       <span className="d-flex align-items-center gap-2">
         <i className={`fi ${item.icon} text-dark`} />
@@ -135,22 +140,27 @@ export default function DesignSidebar({
   tab,
   setTab,
   aiState,
+  drawTool,
   onAISmartRoof,
   onSelectRoof,
+  onSelectTool,
 }: {
   tab: 'Site' | 'System'
   setTab: (t: 'Site' | 'System') => void
   aiState: 'idle' | 'processing' | 'done'
+  drawTool: DrawTool
   onAISmartRoof: () => void
   onSelectRoof: () => void
+  onSelectTool: (t: Exclude<DrawTool, 'none'>) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const menu = tab === 'Site' ? siteMenu : systemMenu
 
-  const handleAction = (a: SubItem['action']) => {
+  const handleAction = (a: SubItem['action'], tool?: Exclude<DrawTool, 'none'>) => {
     setOpen(null)
     if (a === 'smartRoof') onAISmartRoof()
     else if (a === 'selectRoof') onSelectRoof()
+    else if (a === 'tool' && tool) onSelectTool(tool)
   }
 
   return (
@@ -206,7 +216,12 @@ export default function DesignSidebar({
                 style={{ left: '100%', top: -1, minWidth: 210, zIndex: 20 }}
               >
                 {row.sub.map((s) => (
-                  <FlyoutItem key={s.label} item={s} onAction={handleAction} />
+                  <FlyoutItem
+                    key={s.label}
+                    item={s}
+                    onAction={handleAction}
+                    active={!!s.tool && drawTool === s.tool}
+                  />
                 ))}
               </div>
             )}

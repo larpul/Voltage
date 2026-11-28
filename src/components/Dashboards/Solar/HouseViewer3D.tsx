@@ -6,7 +6,7 @@ import type { Installation } from './installationData'
 import { getHomeStyleConfig } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
 import RoofOutlineView from './RoofOutlineView'
-import DesignSidebar from './DesignSidebar'
+import DesignSidebar, { type DrawTool } from './DesignSidebar'
 import SmartRoofPanel from './SmartRoofPanel'
 import { createAerialTexture, createSolarPanelTexture } from './houseTextures'
 
@@ -42,7 +42,14 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [tab, setTab] = useState<'Site' | 'System'>('Site')
   const [aiState, setAiState] = useState<'idle' | 'processing' | 'done'>('idle')
   const [roofPanelOpen, setRoofPanelOpen] = useState(false)
-  const viewerApiRef = useRef<{ autoFill: () => void; clearAdded: () => void } | null>(null)
+  const [drawTool, setDrawTool] = useState<DrawTool>('none')
+  const [obstructionCount, setObstructionCount] = useState(0)
+  const drawToolRef = useRef<DrawTool>('none')
+  const viewerApiRef = useRef<{
+    autoFill: () => void
+    clearAdded: () => void
+    clearObstructions: () => void
+  } | null>(null)
 
   const runAISmartRoof = () => {
     setAiState('processing')
@@ -531,7 +538,19 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         setAddedCount(addedRef.current)
       }
     }
-    viewerApiRef.current = { autoFill, clearAdded }
+    const clearObstructions = () => {
+      for (const obj of obstructions) {
+        scene.remove(obj)
+        obj.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.geometry.dispose()
+        })
+      }
+      obstructions.length = 0
+      clearPreview()
+      drawState = null
+      setObstructionCount(0)
+    }
+    viewerApiRef.current = { autoFill, clearAdded, clearObstructions }
 
     // --- click-to-add panel placement ---
     const raycaster = new THREE.Raycaster()
@@ -587,7 +606,136 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       panels.splice(panels.indexOf(desc), 1)
       return desc.isAdded ? 'added' : 'design'
     }
+    // --- obstruction drawing tools (polygon / rectangle / circle) ---
+    const obsMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      transparent: true,
+      opacity: 0.85,
+      roughness: 0.8,
+    })
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+    const obstructions: THREE.Object3D[] = []
+    let preview: THREE.Object3D | null = null
+    let drawState: { start?: THREE.Vector3; points: THREE.Vector3[] } | null = null
+
+    const groundPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      const rect = renderer.domElement.getBoundingClientRect()
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(pointer, camera)
+      const hit = new THREE.Vector3()
+      return raycaster.ray.intersectPlane(groundPlane, hit) ? hit : null
+    }
+    const clearPreview = () => {
+      if (!preview) return
+      scene.remove(preview)
+      preview.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose()
+          const m = o.material
+          if (Array.isArray(m)) m.forEach((x) => x.dispose())
+          else m.dispose()
+        }
+      })
+      preview = null
+    }
+    const previewMat = () =>
+      new THREE.MeshStandardMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.45, roughness: 0.8 })
+    const rectMesh = (a: THREE.Vector3, b: THREE.Vector3, h: number, mat: THREE.Material) => {
+      const w = Math.max(0.05, Math.abs(a.x - b.x))
+      const d = Math.max(0.05, Math.abs(a.z - b.z))
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+      m.position.set((a.x + b.x) / 2, h / 2, (a.z + b.z) / 2)
+      return m
+    }
+    const finalize = (obj: THREE.Object3D) => {
+      scene.add(obj)
+      obstructions.push(obj)
+      clearPreview()
+      drawState = null
+      setObstructionCount(obstructions.length)
+    }
+    const handleDrawClick = (e: PointerEvent) => {
+      const p = groundPoint(e.clientX, e.clientY)
+      if (!p) return
+      const tool = drawToolRef.current
+      if (tool === 'rectangle' || tool === 'circle') {
+        if (!drawState || !drawState.start) {
+          drawState = { start: p.clone(), points: [] }
+        } else {
+          const a = drawState.start
+          if (tool === 'rectangle') finalize(rectMesh(a, p, 0.6, obsMat))
+          else {
+            const r = Math.max(0.05, Math.hypot(p.x - a.x, p.z - a.z))
+            const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.6, 24), obsMat)
+            cyl.position.set(a.x, 0.3, a.z)
+            finalize(cyl)
+          }
+        }
+      } else if (tool === 'polygon') {
+        if (!drawState) drawState = { points: [p.clone()] }
+        else {
+          const last = drawState.points[drawState.points.length - 1]
+          if (!last || last.distanceTo(p) > 0.05) drawState.points.push(p.clone())
+        }
+        clearPreview()
+      }
+    }
+    const handleDrawMove = (e: PointerEvent) => {
+      const tool = drawToolRef.current
+      if (tool === 'none' || !drawState) {
+        clearPreview()
+        return
+      }
+      const p = groundPoint(e.clientX, e.clientY)
+      if (!p) return
+      clearPreview()
+      if ((tool === 'rectangle' || tool === 'circle') && drawState.start) {
+        if (tool === 'rectangle') {
+          preview = rectMesh(drawState.start, p, 0.6, previewMat())
+        } else {
+          const r = Math.max(0.05, Math.hypot(p.x - drawState.start.x, p.z - drawState.start.z))
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.6, 24), previewMat())
+          cyl.position.set(drawState.start.x, 0.3, drawState.start.z)
+          preview = cyl
+        }
+        scene.add(preview)
+      } else if (tool === 'polygon' && drawState.points.length) {
+        const shape = new THREE.Shape()
+        shape.moveTo(drawState.points[0].x, drawState.points[0].z)
+        drawState.points.slice(1).forEach((pt) => shape.lineTo(pt.x, pt.z))
+        shape.lineTo(p.x, p.z)
+        shape.closePath()
+        const mesh = new THREE.Mesh(
+          new THREE.ShapeGeometry(shape),
+          new THREE.MeshBasicMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
+        )
+        mesh.rotation.x = -Math.PI / 2
+        mesh.position.y = 0.02
+        preview = mesh
+        scene.add(preview)
+      }
+    }
+    const finishPolygon = () => {
+      if (drawState?.points.length && drawState.points.length >= 3) {
+        const shape = new THREE.Shape()
+        shape.moveTo(drawState.points[0].x, drawState.points[0].z)
+        drawState.points.slice(1).forEach((pt) => shape.lineTo(pt.x, pt.z))
+        shape.closePath()
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: false })
+        geo.rotateX(-Math.PI / 2)
+        finalize(new THREE.Mesh(geo, obsMat))
+      } else {
+        clearPreview()
+        drawState = null
+      }
+    }
+
     const onPointerDown = (e: PointerEvent) => {
+      if (drawToolRef.current !== 'none') {
+        handleDrawClick(e)
+        return
+      }
       if (addModeRef.current) {
         if (placeFromClick(e.clientX, e.clientY)) {
           addedRef.current += 1
@@ -605,6 +753,8 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       }
     }
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
+    renderer.domElement.addEventListener('pointermove', handleDrawMove)
+    renderer.domElement.addEventListener('dblclick', finishPolygon)
 
     // --- chimney (pitched roofs only, clear of the array) ---
     if (!flatRoof) {
@@ -812,6 +962,9 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       observer.disconnect()
       controls.dispose()
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      renderer.domElement.removeEventListener('pointermove', handleDrawMove)
+      renderer.domElement.removeEventListener('dblclick', finishPolygon)
+      obsMat.dispose()
       controlsRef.current = null
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -833,10 +986,11 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   useEffect(() => {
     addModeRef.current = adding
     removeModeRef.current = removing
-    if (controlsRef.current) controlsRef.current.enabled = !adding && !removing
+    drawToolRef.current = drawTool
+    if (controlsRef.current) controlsRef.current.enabled = drawTool === 'none' && !adding && !removing
     const canvas = mountRef.current?.querySelector('canvas')
-    if (canvas) canvas.style.cursor = adding || removing ? 'crosshair' : ''
-  }, [adding, removing])
+    if (canvas) canvas.style.cursor = drawTool !== 'none' || adding || removing ? 'crosshair' : ''
+  }, [adding, removing, drawTool])
 
   useEffect(() => {
     onPanelChange?.(installation.panelCount + addedCount - removedCount)
@@ -921,11 +1075,40 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         tab={tab}
         setTab={setTab}
         aiState={aiState}
+        drawTool={drawTool}
         onAISmartRoof={runAISmartRoof}
         onSelectRoof={() => setRoofPanelOpen(true)}
+        onSelectTool={(t) => setDrawTool((prev) => (prev === t ? 'none' : t))}
       />
 
       {roofPanelOpen && <SmartRoofPanel onClose={() => setRoofPanelOpen(false)} />}
+
+      {/* active drawing-tool hint */}
+      {drawTool !== 'none' && (
+        <div
+          className="position-absolute d-flex align-items-center gap-2 px-3 py-2 rounded shadow"
+          style={{ top: 46, left: '50%', transform: 'translateX(-50%)', background: '#11151c', color: '#fff', zIndex: 15 }}
+        >
+          <i className="fi fi-rr-pen text-warning" />
+          <span className="fs-13 fw-semibold">
+            {drawTool === 'polygon'
+              ? 'Click points · double-click to finish'
+              : drawTool === 'circle'
+                ? 'Click center, then edge'
+                : 'Click two corners'}
+            {obstructionCount > 0 && ` · ${obstructionCount} drawn`}
+          </span>
+          <button
+            className="btn btn-sm btn-outline-light"
+            onClick={() => viewerApiRef.current?.clearObstructions()}
+          >
+            Clear
+          </button>
+          <button className="btn btn-sm btn-warning" onClick={() => setDrawTool('none')}>
+            Done
+          </button>
+        </div>
+      )}
 
       <PowerMetricsOverlay installation={installation} panelCount={installation.panelCount + addedCount - removedCount} />
 
