@@ -8,6 +8,7 @@ import PowerMetricsOverlay from './PowerMetricsOverlay'
 import RoofOutlineView from './RoofOutlineView'
 import DesignSidebar, { type DrawTool } from './DesignSidebar'
 import SmartRoofPanel from './SmartRoofPanel'
+import DownloadMenu from './DownloadMenu'
 import { createAerialTexture, createSolarPanelTexture } from './houseTextures'
 
 interface Props {
@@ -44,11 +45,17 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [roofPanelOpen, setRoofPanelOpen] = useState(false)
   const [drawTool, setDrawTool] = useState<DrawTool>('none')
   const [obstructionCount, setObstructionCount] = useState(0)
+  const [moveMode, setMoveMode] = useState(false)
+  const [exploded, setExploded] = useState(false)
   const drawToolRef = useRef<DrawTool>('none')
+  const moveModeRef = useRef(false)
+  const explodedRef = useRef(false)
   const viewerApiRef = useRef<{
     autoFill: () => void
     clearAdded: () => void
     clearObstructions: () => void
+    fitToView: () => void
+    captureImage: () => string | null
   } | null>(null)
 
   const runAISmartRoof = () => {
@@ -550,7 +557,34 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       drawState = null
       setObstructionCount(0)
     }
-    viewerApiRef.current = { autoFill, clearAdded, clearObstructions }
+    // --- explode animation: lift added panels and roof slabs apart ---
+    const explodeTargets: { obj: THREE.Object3D; baseY: number; explodeY: number }[] = []
+    panels.forEach((p) => {
+      explodeTargets.push({
+        obj: p.group,
+        baseY: p.group.position.y,
+        explodeY: p.group.position.y + 1.2,
+      })
+    })
+    slabMeshes.forEach((slab) => {
+      explodeTargets.push({
+        obj: slab,
+        baseY: slab.position.y,
+        explodeY: slab.position.y + 0.8,
+      })
+    })
+
+    const fitToView = () => {
+      camera.position.copy(viewDir.clone().multiplyScalar(maxSpan * 2.35))
+      controls.target.set(0, wallHeight * 0.78, 0)
+      controls.update()
+    }
+    const captureImage = () => {
+      renderer.render(scene, camera)
+      return renderer.domElement.toDataURL('image/png')
+    }
+
+    viewerApiRef.current = { autoFill, clearAdded, clearObstructions, fitToView, captureImage }
 
     // --- click-to-add panel placement ---
     const raycaster = new THREE.Raycaster()
@@ -951,6 +985,11 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     let raf = 0
     const animate = () => {
       controls.update()
+      // smooth lerp panels toward exploded or original positions
+      for (const t of explodeTargets) {
+        const target = explodedRef.current ? t.explodeY : t.baseY
+        t.obj.position.y += (target - t.obj.position.y) * 0.12
+      }
       renderer.render(scene, camera)
       raf = requestAnimationFrame(animate)
     }
@@ -991,6 +1030,14 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     const canvas = mountRef.current?.querySelector('canvas')
     if (canvas) canvas.style.cursor = drawTool !== 'none' || adding || removing ? 'crosshair' : ''
   }, [adding, removing, drawTool])
+
+  useEffect(() => {
+    moveModeRef.current = moveMode
+    explodedRef.current = exploded
+    if (controlsRef.current) {
+      controlsRef.current.enablePan = moveMode
+    }
+  }, [moveMode, exploded])
 
   useEffect(() => {
     onPanelChange?.(installation.panelCount + addedCount - removedCount)
@@ -1044,11 +1091,47 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
             <i className="fi fi-rr-grid" />
           </button>
         )}
+        <button className={`${toolBtn} text-light`} title="Save" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
+          <i className="fi fi-rr-disk" />
+        </button>
+        <button className={`${toolBtn} text-light`} title="Undo" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
+          <i className="fi fi-rr-rotate-left" />
+        </button>
+        <button className={`${toolBtn} text-light`} title="Redo" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
+          <i className="fi fi-rr-rotate-right" />
+        </button>
+        <DownloadMenu
+          onExport={(type) => {
+            if (type === 'Image') {
+              const url = viewerApiRef.current?.captureImage()
+              if (url) {
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `${installation.customerName || 'volt360'}-3d-view.png`
+                a.click()
+              }
+            } else if (type === 'DXF') {
+              const blob = new Blob(['0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n'], { type: 'application/dxf' })
+              const url = URL.createObjectURL(blob)
+              const a = document.createElement('a')
+              a.href = url
+              a.download = `${installation.customerName || 'volt360'}-roof.dxf`
+              a.click()
+              URL.revokeObjectURL(url)
+            } else if (type === 'Shade report') {
+              const report = `Shade Report\n${'='.repeat(40)}\nSite: ${installation.address}\nPanels: ${installation.panelCount + addedCount - removedCount}\nOrientation: ${installation.orientation}\nRoof slope: ${installation.roofSlopeDeg}°\n`
+              const blob = new Blob([report], { type: 'text/plain' })
+              const url = URL.createObjectURL(blob)
+              const a = document.createElement('a')
+              a.href = url
+              a.download = `${installation.customerName || 'volt360'}-shade-report.txt`
+              a.click()
+              URL.revokeObjectURL(url)
+            }
+          }}
+        />
         <button className={`${toolBtn} text-light`} title="Layers" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
           <i className="fi fi-rr-layers" />
-        </button>
-        <button className={`${toolBtn} text-light`} title="Measure" style={{ width: 30, background: 'rgba(255,255,255,0.06)' }}>
-          <i className="fi fi-rr-ruler" />
         </button>
         <button
           className={`${toolBtn} text-white`}
@@ -1081,7 +1164,17 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
         onSelectTool={(t) => setDrawTool((prev) => (prev === t ? 'none' : t))}
       />
 
-      {roofPanelOpen && <SmartRoofPanel onClose={() => setRoofPanelOpen(false)} />}
+      {roofPanelOpen && (
+        <SmartRoofPanel
+          onClose={() => setRoofPanelOpen(false)}
+          onFitToLIDAR={() => viewerApiRef.current?.fitToView()}
+          onEditRoof={() => setRoofPanelOpen(false)}
+          onMove={() => setMoveMode((v) => !v)}
+          onExplode={() => setExploded((v) => !v)}
+          moveActive={moveMode}
+          explodeActive={exploded}
+        />
+      )}
 
       {/* active drawing-tool hint */}
       {drawTool !== 'none' && (
@@ -1105,6 +1198,19 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
             Clear
           </button>
           <button className="btn btn-sm btn-warning" onClick={() => setDrawTool('none')}>
+            Done
+          </button>
+        </div>
+      )}
+
+      {moveMode && (
+        <div
+          className="position-absolute d-flex align-items-center gap-2 px-3 py-2 rounded shadow"
+          style={{ top: 46, left: '50%', transform: 'translateX(-50%)', background: '#11151c', color: '#fff', zIndex: 15 }}
+        >
+          <i className="fi fi-rr-move text-warning" />
+          <span className="fs-13 fw-semibold">Move mode · drag to pan the view</span>
+          <button className="btn btn-sm btn-warning" onClick={() => setMoveMode(false)}>
             Done
           </button>
         </div>

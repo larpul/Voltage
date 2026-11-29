@@ -6,7 +6,23 @@ const fieldLabel = 'fs-13 text-dark'
 const inputBox =
   'form-control form-control-sm bg-light border-0 text-end text-dark fs-13'
 
-export default function SmartRoofPanel({ onClose }: { onClose: () => void }) {
+export default function SmartRoofPanel({
+  onClose,
+  onFitToLIDAR,
+  onEditRoof,
+  onMove,
+  onExplode,
+  moveActive,
+  explodeActive,
+}: {
+  onClose: () => void
+  onFitToLIDAR?: () => void
+  onEditRoof?: () => void
+  onMove?: () => void
+  onExplode?: () => void
+  moveActive?: boolean
+  explodeActive?: boolean
+}) {
   const [roofType, setRoofType] = useState<'pitched' | 'flat'>('pitched')
   const [height, setHeight] = useState('8.8')
   const [stories, setStories] = useState('0.9')
@@ -36,17 +52,27 @@ export default function SmartRoofPanel({ onClose }: { onClose: () => void }) {
 
       {/* action buttons */}
       <div className="p-2 d-grid gap-1">
-        <button type="button" className={propBtn}>
+        <button type="button" className={propBtn} onClick={onFitToLIDAR}>
           <i className="fi fi-rr-map" /> Fit to LIDAR
         </button>
-        <button type="button" className={propBtn}>
+        <button type="button" className={propBtn} onClick={onEditRoof}>
           <i className="fi fi-rr-edit" /> Edit roof
         </button>
-        <button type="button" className={propBtn}>
-          <i className="fi fi-rr-move" /> Move
+        <button
+          type="button"
+          className={propBtn}
+          onClick={onMove}
+          style={moveActive ? { background: '#fde68a', borderColor: '#f59e0b' } : undefined}
+        >
+          <i className="fi fi-rr-move" /> {moveActive ? 'Stop moving' : 'Move'}
         </button>
-        <button type="button" className={propBtn}>
-          <i className="fi fi-rr-expand" /> Explode
+        <button
+          type="button"
+          className={propBtn}
+          onClick={onExplode}
+          style={explodeActive ? { background: '#fde68a', borderColor: '#f59e0b' } : undefined}
+        >
+          <i className="fi fi-rr-expand" /> {explodeActive ? 'Collapse' : 'Explode'}
         </button>
       </div>
 
