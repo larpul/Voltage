@@ -1,6 +1,6 @@
 import { useThemeContext } from '@/common/context'
-import volt360LogoDark from '@/assets/images/logos/volt360-logo-dark.png'
-import volt360LogoLight from '@/assets/images/logos/volt360-logo-light.png'
+import volt360LogoDark from '@/assets/images/logos/volt360-logo-light.png'
+import volt360LogoLight from '@/assets/images/logos/volt360-logo-dark.png'
 
 const LogoWhite = () => {
   const { settings } = useThemeContext()
@@ -8,7 +8,7 @@ const LogoWhite = () => {
 
   return (
     <div className="barnd-logo">
-      <img src={logo} alt="Volt360 — Solutions for a Greener Planet" style={{ height: '40px', width: 'auto' }} />
+      <img src={logo} alt="Volt360 — Solutions for a Greener Planet" style={{ height: '56px', width: 'auto' }} />
     </div>
   )
 }

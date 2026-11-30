@@ -4,6 +4,8 @@ import avatar3 from '@/assets/images/avatars/3.png'
 import avatar4 from '@/assets/images/avatars/4.png'
 import avatar5 from '@/assets/images/avatars/5.png'
 import avatar6 from '@/assets/images/avatars/6.png'
+import type { CustomerType } from './houseStyles'
+import { HOME_STYLES, styleForCustomerType } from './houseStyles'
 
 export type Phase = 'Site Survey' | 'Permit Review' | 'Pending Install' | 'Installation' | 'Completed'
 
@@ -42,6 +44,14 @@ export interface Installation {
   customerNotes: string
   history: HistoryEntry[]
   techSpecs: TechSpec[]
+  /** Roof slope in degrees, from the plan set (overrides the style's default pitch in 3D). */
+  roofSlopeDeg?: number
+  /** Columns of panels across the ridge, from the plan set (forces the 3D array layout). */
+  panelCols?: number
+  /** Real house dimensions in feet, from the plan set (sizes the 3D house to match the drawings). */
+  roofDims?: { lengthFt: number; spanFt: number; eaveFt: number }
+  /** Extra PV plan-set details (roof area, loads, electrical) shown on the detail page. */
+  designSet?: TechSpec[]
 }
 
 export const installations: Installation[] = [
@@ -379,6 +389,68 @@ export const installations: Installation[] = [
       { label: 'Performance Warranty', value: '25 years' },
     ],
   },
+  {
+    id: 9,
+    customer: 'David Metz',
+    avatar: avatar3,
+    address: '5596 Choctaw Ln, Hamilton OH 45011',
+    coords: [39.395, -84.575],
+    systemSize: '15.4 kW',
+    phase: 'Permit Review',
+    phone: '(513) 555-0121',
+    email: 'david.metz@email.com',
+    assignedAgentId: 2,
+    contractValue: '$49,300',
+    panelCount: 35,
+    panelModel: 'JA Solar JAM54D41-440/MB (440W)',
+    inverterModel: 'Enphase IQ8MC-72-M-US (35 microinverters)',
+    batteryModel: 'None',
+    roofType: 'Composition shingle, 38° slope',
+    orientation: 'East, 86° azimuth',
+    estimatedAnnualOutput: '16,400 kWh',
+    warrantyYears: 25,
+    installDate: 'TBD',
+    roofSlopeDeg: 38,
+    panelCols: 12,
+    roofDims: { lengthFt: 50, spanFt: 41.5, eaveFt: 18 },
+    customerNotes:
+      'Pitched roof-mounted grid-tied system per Midwest American Power plan set PV-01 to PV-07 (drawn 11/14/2026). Butler County AHJ, Duke Energy utility, APN A0300135000073. Supply-side interconnection at the existing 200A main panel with a new Enphase IQ Combiner 5 and a 60A fused AC disconnect. No storage batteries. Annual output is an estimate for an east-facing array.',
+    history: [
+      { date: '2026-11-14', event: 'Permit plan set drawn (PV-01 to PV-07) — 35 modules, 15.4 kW DC / 11.2 kW AC', user: 'TSD' },
+      { date: '2026-11-14', event: 'System design finalized — 35 JA Solar 440W modules on Roof 1', user: 'Sarah Chen' },
+      { date: '2026-11-20', event: 'Permit application submitted to Butler County', user: 'System' },
+    ],
+    techSpecs: [
+      { label: 'DC System Size', value: '15.4 kW' },
+      { label: 'Panel Count', value: '35 panels' },
+      { label: 'Panel Model', value: 'JA Solar JAM54D41-440/MB (440W)' },
+      { label: 'Inverter', value: 'Enphase IQ8MC-72-M-US (35 microinverters)' },
+      { label: 'Battery Storage', value: 'None' },
+      { label: 'Roof Type', value: 'Composition shingle, 38° slope' },
+      { label: 'Array Orientation', value: 'East, 86° azimuth' },
+      { label: 'Est. Annual Output', value: '16,400 kWh' },
+      { label: 'Performance Warranty', value: '25 years' },
+    ],
+    designSet: [
+      { label: 'AC System Size', value: '11.2 kW AC' },
+      { label: 'Total Roof Area', value: '2,636.48 ft²' },
+      { label: 'PV Array Area', value: '734.97 ft²' },
+      { label: 'Roof Covered by PV', value: '27.88%' },
+      { label: 'Module Size', value: '67.8" × 44.6" (47.39 lbs)' },
+      { label: 'Module Efficiency', value: '22.5%' },
+      { label: 'Total Array Weight', value: '2,026.14 lbs' },
+      { label: 'Distributed Load', value: '2.76 PSF' },
+      { label: 'Racking', value: 'IronRidge XR10 rail' },
+      { label: 'Attachment', value: 'QuickMount Halo UltraGrip, 3\'-0" OC' },
+      { label: 'Rafters', value: '2"×4" @ 18" OC' },
+      { label: 'Microinverter Strings', value: '12 / 12 / 11 modules' },
+      { label: 'AC Output Current', value: '46.55 A @ 240 V' },
+      { label: 'AC Disconnect / OCPD', value: '60A fused, NEMA 3R' },
+      { label: 'Interconnection', value: 'Supply side, 200A main panel' },
+      { label: 'Design Loads', value: '25 PSF snow · 115 MPH wind' },
+      { label: 'Jurisdiction', value: 'Butler County · Duke Energy' },
+    ],
+  },
 ]
 
 export type Filter = Phase | 'All'
@@ -460,4 +532,25 @@ export const PHASE_STEPS = 5
 
 export function getInstallationById(id: number): Installation | undefined {
   return installations.find((i) => i.id === id)
+}
+
+/** Per-customer type used to pick the 3D home style. */
+const installationCustomerTypes: Record<number, CustomerType> = {
+  1: 'Residential',
+  2: 'Premium',
+  3: 'Premium',
+  4: 'Ranch',
+  5: 'Residential',
+  6: 'Ranch',
+  7: 'Premium',
+  8: 'Premium',
+  9: 'Residential',
+}
+
+export function getCustomerType(id: number): CustomerType {
+  return installationCustomerTypes[id] ?? 'Residential'
+}
+
+export function getHomeStyleConfig(installation: Installation) {
+  return HOME_STYLES[styleForCustomerType(getCustomerType(installation.id))]
 }
