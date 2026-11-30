@@ -1172,7 +1172,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
               if (url) {
                 const a = document.createElement('a')
                 a.href = url
-                a.download = `${installation.customerName || 'volt360'}-3d-view.png`
+                a.download = `${installation.customer || 'volt360'}-3d-view.png`
                 a.click()
               }
             } else if (type === 'DXF') {
@@ -1180,7 +1180,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
               const url = URL.createObjectURL(blob)
               const a = document.createElement('a')
               a.href = url
-              a.download = `${installation.customerName || 'volt360'}-roof.dxf`
+              a.download = `${installation.customer || 'volt360'}-roof.dxf`
               a.click()
               URL.revokeObjectURL(url)
             } else if (type === 'Shade report') {
@@ -1189,7 +1189,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
               const url = URL.createObjectURL(blob)
               const a = document.createElement('a')
               a.href = url
-              a.download = `${installation.customerName || 'volt360'}-shade-report.txt`
+              a.download = `${installation.customer || 'volt360'}-shade-report.txt`
               a.click()
               URL.revokeObjectURL(url)
             }
