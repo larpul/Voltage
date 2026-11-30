@@ -26,6 +26,10 @@ export default function SmartRoofPanel({
   const [roofType, setRoofType] = useState<'pitched' | 'flat'>('pitched')
   const [height, setHeight] = useState('8.8')
   const [stories, setStories] = useState('0.9')
+  const [roofSurface, setRoofSurface] = useState('2400')
+  const [framingType, setFramingType] = useState('Truss')
+  const [framingSize, setFramingSize] = useState('2x6')
+  const [framingSpacing, setFramingSpacing] = useState('16')
 
   return (
     <div
@@ -131,23 +135,65 @@ export default function SmartRoofPanel({
         </button>
       </div>
       <div className="px-3 pb-3">
-        {[
-          { label: 'Roof surface' },
-          { label: 'Framing type' },
-          { label: 'Framing size', info: true },
-          { label: 'Framing spacing', info: true },
-        ].map((r) => (
-          <div
-            key={r.label}
-            className="d-flex align-items-center justify-content-between border-bottom py-1"
-          >
-            <span className="fs-13 text-muted d-flex align-items-center gap-1">
-              {r.label}
-              {r.info && <i className="fi fi-rr-info text-muted" style={{ fontSize: 11 }} />}
-            </span>
-            <span className="fs-13 text-muted">—</span>
+        {/* Roof surface */}
+        <div className="d-flex align-items-center justify-content-between border-bottom py-1">
+          <span className="fs-13 text-muted">Roof surface</span>
+          <div className="d-flex align-items-center" style={{ width: 110 }}>
+            <input
+              className={inputBox}
+              value={roofSurface}
+              onChange={(e) => setRoofSurface(e.target.value)}
+            />
+            <span className="badge bg-light text-muted border ms-1 fs-12">ft²</span>
           </div>
-        ))}
+        </div>
+        {/* Framing type */}
+        <div className="d-flex align-items-center justify-content-between border-bottom py-1">
+          <span className="fs-13 text-muted">Framing type</span>
+          <select
+            className="form-select form-select-sm bg-light border-0 text-end text-dark fs-13"
+            style={{ width: 110 }}
+            value={framingType}
+            onChange={(e) => setFramingType(e.target.value)}
+          >
+            <option value="Truss">Truss</option>
+            <option value="Rafter">Rafter</option>
+            <option value="Beam">Beam</option>
+          </select>
+        </div>
+        {/* Framing size */}
+        <div className="d-flex align-items-center justify-content-between border-bottom py-1">
+          <span className="fs-13 text-muted d-flex align-items-center gap-1">
+            Framing size
+            <i className="fi fi-rr-info text-muted" style={{ fontSize: 11 }} />
+          </span>
+          <select
+            className="form-select form-select-sm bg-light border-0 text-end text-dark fs-13"
+            style={{ width: 110 }}
+            value={framingSize}
+            onChange={(e) => setFramingSize(e.target.value)}
+          >
+            <option value='2x4'>2x4</option>
+            <option value='2x6'>2x6</option>
+            <option value='2x8'>2x8</option>
+            <option value='2x10'>2x10</option>
+          </select>
+        </div>
+        {/* Framing spacing */}
+        <div className="d-flex align-items-center justify-content-between border-bottom py-1">
+          <span className="fs-13 text-muted d-flex align-items-center gap-1">
+            Framing spacing
+            <i className="fi fi-rr-info text-muted" style={{ fontSize: 11 }} />
+          </span>
+          <div className="d-flex align-items-center" style={{ width: 110 }}>
+            <input
+              className={inputBox}
+              value={framingSpacing}
+              onChange={(e) => setFramingSpacing(e.target.value)}
+            />
+            <span className="badge bg-light text-muted border ms-1 fs-12">in</span>
+          </div>
+        </div>
       </div>
     </div>
   )
