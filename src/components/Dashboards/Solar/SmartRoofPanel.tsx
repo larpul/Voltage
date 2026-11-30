@@ -1,10 +1,20 @@
-import { useState } from 'react'
-
 const propBtn =
   'btn btn-sm w-100 bg-white border d-flex align-items-center justify-content-center gap-1 text-dark fs-13'
 const fieldLabel = 'fs-13 text-dark'
 const inputBox =
   'form-control form-control-sm bg-light border-0 text-end text-dark fs-13'
+
+export interface RoofProps {
+  roofType: 'pitched' | 'flat'
+  height: string
+  stories: string
+  roofSurface: string
+  framingType: string
+  framingSize: string
+  framingSpacing: string
+}
+
+export type RoofPropChange = <K extends keyof RoofProps>(key: K, value: RoofProps[K]) => void
 
 export default function SmartRoofPanel({
   onClose,
@@ -14,6 +24,8 @@ export default function SmartRoofPanel({
   onExplode,
   moveActive,
   explodeActive,
+  roofProps,
+  onPropChange,
 }: {
   onClose: () => void
   onFitToLIDAR?: () => void
@@ -22,14 +34,10 @@ export default function SmartRoofPanel({
   onExplode?: () => void
   moveActive?: boolean
   explodeActive?: boolean
+  roofProps: RoofProps
+  onPropChange: RoofPropChange
 }) {
-  const [roofType, setRoofType] = useState<'pitched' | 'flat'>('pitched')
-  const [height, setHeight] = useState('8.8')
-  const [stories, setStories] = useState('0.9')
-  const [roofSurface, setRoofSurface] = useState('2400')
-  const [framingType, setFramingType] = useState('Truss')
-  const [framingSize, setFramingSize] = useState('2x6')
-  const [framingSpacing, setFramingSpacing] = useState('16')
+  const { roofType, height, stories, roofSurface, framingType, framingSize, framingSpacing } = roofProps
 
   return (
     <div
@@ -86,7 +94,7 @@ export default function SmartRoofPanel({
         <div className="d-flex border rounded overflow-hidden">
           <button
             type="button"
-            onClick={() => setRoofType('pitched')}
+            onClick={() => onPropChange('roofType', 'pitched')}
             className={`btn btn-sm px-2 ${roofType === 'pitched' ? 'bg-secondary text-white' : 'bg-light text-muted'}`}
             title="Pitched"
           >
@@ -94,7 +102,7 @@ export default function SmartRoofPanel({
           </button>
           <button
             type="button"
-            onClick={() => setRoofType('flat')}
+            onClick={() => onPropChange('roofType', 'flat')}
             className={`btn btn-sm px-2 ${roofType === 'flat' ? 'bg-secondary text-white' : 'bg-light text-muted'}`}
             title="Flat"
           >
@@ -110,7 +118,7 @@ export default function SmartRoofPanel({
           <input
             className={inputBox}
             value={height}
-            onChange={(e) => setHeight(e.target.value)}
+            onChange={(e) => onPropChange('height', e.target.value)}
           />
           <span className="badge bg-light text-muted border ms-1 fs-12">ft</span>
         </div>
@@ -123,7 +131,7 @@ export default function SmartRoofPanel({
           className={inputBox}
           style={{ width: 110 }}
           value={stories}
-          onChange={(e) => setStories(e.target.value)}
+          onChange={(e) => onPropChange('stories', e.target.value)}
         />
       </div>
 
@@ -142,7 +150,7 @@ export default function SmartRoofPanel({
             <input
               className={inputBox}
               value={roofSurface}
-              onChange={(e) => setRoofSurface(e.target.value)}
+              onChange={(e) => onPropChange('roofSurface', e.target.value)}
             />
             <span className="badge bg-light text-muted border ms-1 fs-12">ft²</span>
           </div>
@@ -154,7 +162,7 @@ export default function SmartRoofPanel({
             className="form-select form-select-sm bg-light border-0 text-end text-dark fs-13"
             style={{ width: 110 }}
             value={framingType}
-            onChange={(e) => setFramingType(e.target.value)}
+            onChange={(e) => onPropChange('framingType', e.target.value)}
           >
             <option value="Truss">Truss</option>
             <option value="Rafter">Rafter</option>
@@ -171,7 +179,7 @@ export default function SmartRoofPanel({
             className="form-select form-select-sm bg-light border-0 text-end text-dark fs-13"
             style={{ width: 110 }}
             value={framingSize}
-            onChange={(e) => setFramingSize(e.target.value)}
+            onChange={(e) => onPropChange('framingSize', e.target.value)}
           >
             <option value='2x4'>2x4</option>
             <option value='2x6'>2x6</option>
@@ -189,7 +197,7 @@ export default function SmartRoofPanel({
             <input
               className={inputBox}
               value={framingSpacing}
-              onChange={(e) => setFramingSpacing(e.target.value)}
+              onChange={(e) => onPropChange('framingSpacing', e.target.value)}
             />
             <span className="badge bg-light text-muted border ms-1 fs-12">in</span>
           </div>

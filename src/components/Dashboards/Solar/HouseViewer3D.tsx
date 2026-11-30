@@ -7,7 +7,7 @@ import { getHomeStyleConfig } from './installationData'
 import PowerMetricsOverlay from './PowerMetricsOverlay'
 import RoofOutlineView from './RoofOutlineView'
 import DesignSidebar, { type DrawTool } from './DesignSidebar'
-import SmartRoofPanel from './SmartRoofPanel'
+import SmartRoofPanel, { type RoofProps } from './SmartRoofPanel'
 import DownloadMenu from './DownloadMenu'
 import { createAerialTexture, createSolarPanelTexture } from './houseTextures'
 
@@ -47,6 +47,35 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
   const [obstructionCount, setObstructionCount] = useState(0)
   const [moveMode, setMoveMode] = useState(false)
   const [exploded, setExploded] = useState(false)
+  const [roofProps, setRoofProps] = useState<RoofProps>(() => {
+    const cfg = getHomeStyleConfig(installation)
+    const flat = isFlatRoof(installation.roofType)
+    const dims = installation.roofDims
+    const panelCount = Math.min(installation.panelCount, 36)
+    const base = 4 + panelCount / 12
+    const FT = 7
+    const wU = dims ? dims.spanFt / FT : base * cfg.widthScale
+    const dU = dims ? dims.lengthFt / FT : base * 0.72 * cfg.depthScale
+    const eaveFt = dims ? dims.eaveFt : cfg.wallHeight * FT
+    const pitch = flat ? 0 : installation.roofSlopeDeg
+      ? Math.tan(THREE.MathUtils.degToRad(installation.roofSlopeDeg))
+      : cfg.pitch
+    const oh = 0.34
+    const halfSpanU = wU / 2 + oh
+    const slopeLenU = flat ? 0 : Math.hypot(halfSpanU, halfSpanU * pitch)
+    const surface = flat
+      ? Math.round((wU + oh * 2) * (dU + oh * 2) * FT * FT)
+      : Math.round(2 * halfSpanU * slopeLenU * (dU + oh * 2) * FT * FT)
+    return {
+      roofType: flat ? 'flat' : 'pitched',
+      height: eaveFt.toFixed(1),
+      stories: '1',
+      roofSurface: String(surface),
+      framingType: 'Truss',
+      framingSize: '2x6',
+      framingSpacing: '16',
+    }
+  })
   const drawToolRef = useRef<DrawTool>('none')
   const moveModeRef = useRef(false)
   const explodedRef = useRef(false)
@@ -90,15 +119,27 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
     const base = 4 + panelCount / 12
     const width = dims ? dims.spanFt / FT_PER_UNIT : base * cfg.widthScale
     const depth = dims ? dims.lengthFt / FT_PER_UNIT : base * 0.72 * cfg.depthScale
-    const wallHeight = dims ? dims.eaveFt / FT_PER_UNIT : cfg.wallHeight
-    const flatRoof = isFlatRoof(installation.roofType)
+    // Wall height driven by the SmartRoof panel: height (ft) × stories, converted to scene units
+    const heightFt = parseFloat(roofProps.height) || (dims ? dims.eaveFt : cfg.wallHeight * 7)
+    const storiesNum = parseFloat(roofProps.stories) || 1
+    const wallHeight = (heightFt * storiesNum) / FT_PER_UNIT
+    // Roof type override from the SmartRoof panel
+    const flatRoof = roofProps.roofType === 'flat'
+    // Roof thickness driven by framing size
+    const framingThickness: Record<string, number> = { '2x4': 0.08, '2x6': 0.16, '2x8': 0.24, '2x10': 0.32 }
+    const roofThickness = framingThickness[roofProps.framingSize] ?? 0.16
+    // Roof surface area override: scale the overhang to match the target surface
+    const baseSurface = flatRoof
+      ? (width + 0.68) * (depth + 0.68) * FT_PER_UNIT * FT_PER_UNIT
+      : 2 * (width / 2 + 0.34) * Math.hypot(width / 2 + 0.34, (width / 2 + 0.34) * (flatRoof ? 0 : cfg.pitch)) * (depth + 0.68) * FT_PER_UNIT * FT_PER_UNIT
+    const targetSurface = parseFloat(roofProps.roofSurface) || baseSurface
+    const surfaceScale = Math.max(0.5, Math.sqrt(targetSurface / baseSurface))
     const pitch = flatRoof
       ? 0
       : installation.roofSlopeDeg
         ? Math.tan(THREE.MathUtils.degToRad(installation.roofSlopeDeg))
         : cfg.pitch
-    const overhang = 0.34
-    const roofThickness = 0.16
+    const overhang = 0.34 * surfaceScale
     const halfSpan = width / 2 + overhang
     const roofRise = flatRoof ? 0 : halfSpan * pitch
     const slopeLength = flatRoof ? 0 : Math.hypot(halfSpan, roofRise)
@@ -243,6 +284,30 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
 
       const ridge = add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, depth + overhang * 2 + 0.02), roofEdgeMat))
       ridge.position.set(0, wallHeight + roofRise + 0.02, 0)
+    }
+
+    // --- exposed rafter tails driven by framing type & spacing ---
+    // Truss = closed boxed eave (no tails); Rafter = thin exposed tails; Beam = thick exposed beams
+    const ft = roofProps.framingType
+    if (ft === 'Rafter' || ft === 'Beam') {
+      const isBeam = ft === 'Beam'
+      const tailThick = isBeam ? 0.14 : 0.06
+      const tailDepth = isBeam ? 0.42 : 0.28
+      const tailMat = new THREE.MeshStandardMaterial({ color: cfg.trimColor, roughness: 0.75, metalness: 0.05 })
+      const spacingFt = (parseFloat(roofProps.framingSpacing) || 16) / 12
+      const spacingUnits = Math.max(0.15, spacingFt / FT_PER_UNIT)
+      const eaveY = wallHeight - tailThick / 2
+      const span = depth + overhang * 2
+      const tailCount = Math.max(3, Math.floor(span / spacingUnits))
+      for (let i = 0; i <= tailCount; i++) {
+        const z = -span / 2 + (i / tailCount) * span
+        for (const side of [1, -1]) {
+          const tail = new THREE.Mesh(new THREE.BoxGeometry(tailDepth, tailThick, 0.08), tailMat)
+          tail.position.set(side * (width / 2 + overhang - tailDepth / 2), eaveY, z)
+          tail.castShadow = true
+          house.add(tail)
+        }
+      }
     }
 
     // --- lower wing with the entry ---
@@ -1020,7 +1085,7 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
       renderer.dispose()
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement)
     }
-  }, [installation])
+  }, [installation, roofProps])
 
   useEffect(() => {
     addModeRef.current = adding
@@ -1173,6 +1238,8 @@ const HouseViewer3D = ({ installation, onPanelChange }: Props) => {
           onExplode={() => setExploded((v) => !v)}
           moveActive={moveMode}
           explodeActive={exploded}
+          roofProps={roofProps}
+          onPropChange={(key, value) => setRoofProps((prev) => ({ ...prev, [key]: value }))}
         />
       )}
 
