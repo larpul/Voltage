@@ -6,7 +6,7 @@ services:
     name: voltage-api
     runtime: node
     region: virginia # Must match the database, and can't be changed after creation.
-    plan: 0.5c-512mb
+    plan: free
     rootDir: server
     buildCommand: npm ci --omit=dev
     startCommand: npm start
@@ -23,7 +23,6 @@ services:
 databases:
   - name: voltage-db
     region: virginia
-    plan: 0.1c-256mb
+    plan: free
     postgresMajorVersion: '16'
-    diskSizeGB: 1
     ipAllowList: [] # Only services on Render's private network can connect.
