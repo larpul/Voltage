@@ -19,6 +19,17 @@ DATABASE_URL=postgres://user:password@host:5432/voltage npm start
 
 `npm test` runs against the database in `DATABASE_URL` and removes the records it creates.
 
+## Deploy to Render
+
+`render.yaml` in the repository root describes the API and its database.
+
+1. In the Render Dashboard, choose **New > Blueprint** and connect this repository.
+2. Enter `SOLAR360_SYNC_KEY` when asked, using the same value as the calling app.
+3. Apply the Blueprint. The tables are created when the API first starts.
+
+The endpoint is `https://<service address>/functions/solar360Integration`. A `POST` without the key
+should answer 401. The database accepts connections only from Render's private network.
+
 ## Requests
 
 Send JSON with the `X-Integration-Key` header. `entity` is `prospects`, `leads`, `appointments` or
