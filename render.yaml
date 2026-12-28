@@ -1,0 +1,29 @@
+# Render Blueprint for the API in server/ and its Postgres database.
+# Setup steps are in server/README.md. The dashboard is hosted separately.
+
+services:
+  - type: web
+    name: voltage-api
+    runtime: node
+    region: virginia # Must match the database, and can't be changed after creation.
+    plan: 0.5c-512mb
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: voltage-db
+          property: connectionString
+      - key: SOLAR360_SYNC_KEY
+        sync: false # Render asks for the value when the Blueprint is created.
+
+databases:
+  - name: voltage-db
+    region: virginia
+    plan: 0.1c-256mb
+    postgresMajorVersion: '16'
+    diskSizeGB: 1
+    ipAllowList: [] # Only services on Render's private network can connect.
